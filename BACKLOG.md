@@ -4,7 +4,7 @@ This is the live work queue. Update it when work starts, finishes, or is blocked
 
 ## Doing now
 
-- [ ] Push the verified v0.1.5 KDE shortcut repair to `shad-ct/TinyVoice` as requested.
+- [ ] Push the verified v0.1.5 KDE shortcut repair to `shad-ct/TinyVoice` as requested. GitHub rejected the first `git push` because the current OAuth token lacks `workflow` scope; owner is completing `gh auth refresh` to keep the Actions workflow in the repo.
 - [ ] Validate the new `dev.shadCT.tinyvoice` package after installation with the owner's approval for changes outside the project. Preserve the currently working older `dev.adeldevs.tinyvoice` data and shortcut until migration is explicitly chosen.
 
 ## Done

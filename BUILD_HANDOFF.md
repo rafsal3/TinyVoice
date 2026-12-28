@@ -234,4 +234,6 @@ Commands and outcomes:
 
 Actual platform/device: Linux KDE Plasma Wayland; owner confirmed physical `Super+I` activation after the live rebind. New source registration has compiled but a fresh install/first-run was not yet exercised.
 
-Next action: push the source fix to the owner-requested `https://github.com/shad-ct/TinyVoice`, then validate the new package on install with the owner's approval (the repo instructions require approval before editing outside the project).
+Publish status: `git push -u origin main` was rejected by GitHub because the current OAuth token has `repo` but not `workflow` scope and the commit includes `.github/workflows/build-tinyvoice.yml`. SSH authentication is unavailable. The owner chose to keep the workflow and complete the pending `gh auth refresh` device approval manually. The local commits are ready; the remote is still empty.
+
+Next action: after the token gains `workflow` scope, rerun `git push -u origin main`, verify the remote branch, then validate the new package on install with the owner's approval (the repo instructions require approval before editing outside the project).
