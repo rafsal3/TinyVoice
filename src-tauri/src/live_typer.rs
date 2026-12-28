@@ -92,6 +92,21 @@ impl SystemTextEmitter {
         if text.is_empty() {
             return Ok(());
         }
+        // On KDE/GNOME Wayland, `NotifyKeyboardKeysym` returns Ok(()) while silently dropping
+        // non-keymap Unicode characters (like Malayalam U+0D00..U+0D7F). Always use UTF-8
+        // clipboard chunk paste on Wayland when `wtype`/`dotool` cannot reliably type the text.
+        if !text.is_ascii() {
+            if paste::wtype_usable() {
+                if Command::new("wtype")
+                    .args(["--", text])
+                    .status()
+                    .is_ok_and(|s| s.success())
+                {
+                    return Ok(());
+                }
+            }
+            return paste::paste_chunk(text, PasteMethod::CtrlV);
+        }
         if paste::wtype_usable() {
             if Command::new("wtype")
                 .args(["--", text])
@@ -219,7 +234,57 @@ impl LiveTyper {
         self.update_with_emitter(full_text, paste_method, &mut emitter)
     }
 
+    /// Append only newly committed clauses (append-only, zero destructive backspaces).
+    /// On Wayland, uses UTF-8 clipboard chunk paste (`paste::paste_chunk`) so Malayalam,
+    /// Indic conjuncts, and mixed ML+EN text are NEVER silently dropped by XKB keysyms.
+    pub fn append_committed_for_generation(
+        &mut self,
+        expected_generation: u64,
+        committed: &str,
+        paste_method: PasteMethod,
+    ) -> Result<(), String> {
+        if expected_generation != self.generation
+            || !self.active
+            || paste_method == PasteMethod::CopyOnly
+            || committed.is_empty()
+        {
+            return Ok(());
+        }
+        if self.failed {
+            return Err(self
+                .last_error
+                .clone()
+                .unwrap_or_else(|| "live typing unavailable for this session".into()));
+        }
+        let Some(new_suffix) = committed.strip_prefix(&self.prev_typed) else {
+            // Committed text was revised/replaced (e.g. punctuation/paragraph pass): avoid
+            // destructive backspaces in Indic scripts; let finish() handle final clipboard.
+            return Ok(());
+        };
+        if new_suffix.is_empty() {
+            return Ok(());
+        }
+        let res = if paste::is_wayland() {
+            paste::paste_chunk(new_suffix, paste_method)
+        } else {
+            let mut emitter = SystemTextEmitter;
+            emitter.emit_text(new_suffix, paste_method)
+        };
+        match res {
+            Ok(()) => {
+                self.prev_typed.push_str(new_suffix);
+                Ok(())
+            }
+            Err(err) => {
+                self.failed = true;
+                self.last_error = Some(err.clone());
+                Err(err)
+            }
+        }
+    }
+
     /// Same as `update`, ignoring stale updates whose `expected_generation` does not match.
+    #[allow(dead_code)]
     pub fn update_for_generation(
         &mut self,
         expected_generation: u64,
@@ -352,6 +417,31 @@ impl LiveTyper {
                 inserted: true,
                 copied_to_clipboard: copied,
                 message: "Transcript inserted (live-typed).".into(),
+            };
+        }
+
+        // Pure append tail (common case after committed clause streaming): paste ONLY the tail
+        // cleanly via UTF-8 clipboard paste (zero dropped Malayalam glyphs, zero backspaces!),
+        // then wait briefly so Electron/Chromium finishes reading `tail` before placing the full
+        // transcript on the clipboard.
+        if diff.backspace_count == 0 && !diff.insert_text.is_empty() {
+            let out = paste_fn(&diff.insert_text, paste_method, restore_clipboard);
+            if !restore_clipboard && out.inserted {
+                std::thread::sleep(std::time::Duration::from_millis(250));
+                let _ = copy_fn(final_text);
+            }
+            return out;
+        }
+
+        // If `prev` contained non-ASCII (e.g., Malayalam conjuncts), NEVER send blind Backspaces
+        // across GTK/Qt/Chromium apps where 1 BackSpace may erase a grapheme cluster instead of
+        // a single codepoint. Copy the full transcript safely instead.
+        if !prev.is_ascii() || !final_text.is_ascii() {
+            let copied = copy_fn(final_text).is_ok();
+            return PasteOutcome {
+                inserted: false,
+                copied_to_clipboard: copied,
+                message: "Copied full transcript (live text was revised). Check field before pasting.".into(),
             };
         }
 
@@ -535,8 +625,10 @@ mod tests {
         );
         assert!(out.inserted);
         assert!(out.copied_to_clipboard);
-        assert_eq!(em.buffer, "നമസ്കാരം brother!");
-        assert!(pasted.borrow().is_empty(), "must not duplicate via paste");
+        assert_eq!(em.buffer, "നമസ്കാരം brother");
+        // Pure append tail ("!") is delivered via UTF-8 clipboard paste (never dropped keysyms),
+        // and the full transcript is placed on the clipboard afterwards.
+        assert_eq!(*pasted.borrow(), vec!["!".to_string()]);
         assert_eq!(*copied.borrow(), vec!["നമസ്കാരം brother!".to_string()]);
         assert!(!typer.is_active());
     }

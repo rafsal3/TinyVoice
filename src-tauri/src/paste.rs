@@ -323,6 +323,38 @@ pub fn write_clipboard(text: &str) -> Result<(), String> {
     write_clipboard_unlocked(text)
 }
 
+/// Paste a single incremental UTF-8 chunk (used by live mode for reliable Malayalam/Unicode
+/// delivery on Wayland where `NotifyKeyboardKeysym` silently drops non-keymap characters).
+/// Serialized against all clipboard operations and never schedules a restore timer mid-session.
+pub fn paste_chunk(text: &str, method: PasteMethod) -> Result<(), String> {
+    if text.is_empty() || method == PasteMethod::CopyOnly {
+        return Ok(());
+    }
+    let mut state = coordinator()
+        .lock()
+        .map_err(|_| "clipboard coordinator lock poisoned".to_string())?;
+    state.generation = state.generation.saturating_add(1);
+    write_clipboard_unlocked(text)?;
+    if method == PasteMethod::ShiftInsert {
+        write_primary_wayland(text);
+    }
+    if !wait_for_clipboard_settle(text) {
+        // Retry wl-copy once if clipboard daemon lagged behind before sending Ctrl+V.
+        let _ = write_clipboard_unlocked(text);
+        let _ = wait_for_clipboard_settle(text);
+    }
+    let res = if is_wayland() {
+        run_key_chord_wayland(method)
+    } else {
+        run_key_chord_enigo(method)
+    };
+    if res.is_ok() {
+        // Give the focused app time to read this chunk before any subsequent chunk overwrites it.
+        thread::sleep(Duration::from_millis(90));
+    }
+    res
+}
+
 fn run_key_chord_wayland(method: PasteMethod) -> Result<(), String> {
     if wtype_usable() {
         let args: &[&str] = match method {

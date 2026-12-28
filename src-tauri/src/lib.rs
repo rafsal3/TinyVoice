@@ -559,28 +559,33 @@ fn spawn_event_forwarder(app: AppHandle, state: Arc<AppState>) {
                                 UpdateKind::Partial | UpdateKind::Commit | UpdateKind::Replace
                             )
                         {
-                            if let Some(g) = lt_gen {
-                                let paste_method = state
-                                    .settings
-                                    .lock()
-                                    .map(|s| s.paste_method)
-                                    .unwrap_or_default();
-                                let full_text = format!("{committed}{tentative}");
-                                if let Ok(mut typer) = state.live_typer.lock() {
-                                    let _ = typer.update_for_generation(
-                                        g,
-                                        &full_text,
-                                        paste_method,
-                                    );
-                                }
-                            }
+                            // Always push live overlay update first so UI never waits on input IPC.
                             let _ = app.emit(
                                 "tinyvoice://partial",
                                 PartialPayload {
-                                    committed,
+                                    committed: committed.clone(),
                                     tentative,
                                 },
                             );
+                            // Stream committed clauses into the focused input field (append-only,
+                            // UTF-8 clipboard chunk paste on Wayland so Malayalam & ML+EN never
+                            // drop characters or spam fragile Backspaces).
+                            if kind == UpdateKind::Commit && !committed.is_empty() {
+                                if let Some(g) = lt_gen {
+                                    let paste_method = state
+                                        .settings
+                                        .lock()
+                                        .map(|s| s.paste_method)
+                                        .unwrap_or_default();
+                                    if let Ok(mut typer) = state.live_typer.lock() {
+                                        let _ = typer.append_committed_for_generation(
+                                            g,
+                                            &committed,
+                                            paste_method,
+                                        );
+                                    }
+                                }
+                            }
                         }
                     }
                     WorkerEvent::Final { text, .. } => {
