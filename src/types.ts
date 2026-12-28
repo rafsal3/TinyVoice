@@ -37,6 +37,12 @@ export interface AppSettings {
   historyEnabled: boolean;
   pasteMethod: PasteMethod;
   restoreClipboard: boolean;
+  soundEffects: boolean;
+  liveTyping: boolean;
+  showOverlayText: boolean;
+  mixedLanguages: boolean;
+  secondaryPackId: string | null;
+  secondaryLanguage: string | null;
   overlayStyle: OverlayStyle;
   overlayX: number | null;
   overlayY: number | null;
@@ -45,6 +51,13 @@ export interface AppSettings {
   shortcut: string;
   autostart: boolean;
   inputDevice: string | null;
+}
+
+export interface OverlayConfig {
+  style: OverlayStyle;
+  language: string;
+  showOverlayText: boolean;
+  secondaryLanguage?: string | null;
 }
 
 export interface StatusSnapshot {

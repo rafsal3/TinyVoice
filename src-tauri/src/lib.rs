@@ -1,14 +1,18 @@
 mod audio;
 mod history;
 mod kde_shortcut;
+mod live_typer;
+mod overlay_window;
 mod paste;
 mod settings;
+mod sound;
 mod state;
 mod wayland_paste;
 
 use crate::history::HistoryEntry;
 use crate::paste::{PasteOutcome, PasteToolReport};
 use crate::settings::{AppSettings, OverlayStyle};
+use crate::sound::SoundCue;
 use crate::state::{ActiveDictation, AppState, CatalogItemView, SessionPhase, StatusSnapshot};
 use serde::Serialize;
 use std::path::Path;
@@ -23,6 +27,7 @@ use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use tauri_plugin_autostart::ManagerExt as AutostartExt;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tinyvoice_core::download;
+use tinyvoice_core::ipc::LanguageModelSpec;
 use tinyvoice_core::pack;
 use tinyvoice_core::recognition::{self, UpdateKind};
 use tinyvoice_core::worker::WorkerEvent;
@@ -81,57 +86,108 @@ struct PillPayload {
 struct OverlayConfigPayload {
     style: OverlayStyle,
     language: String,
+    show_overlay_text: bool,
+    secondary_language: Option<String>,
+}
+
+fn overlay_config_from_settings(s: &AppSettings) -> OverlayConfigPayload {
+    let secondary_language = if s.mixed_languages {
+        s.secondary_language
+            .as_deref()
+            .filter(|l| !l.trim().is_empty())
+            .map(str::to_string)
+    } else {
+        None
+    };
+    OverlayConfigPayload {
+        style: s.overlay_style,
+        language: s.language.clone(),
+        show_overlay_text: s.show_overlay_text,
+        secondary_language,
+    }
+}
+
+fn play_sound(state: &AppState, cue: SoundCue) {
+    let enabled = state
+        .settings
+        .lock()
+        .map(|s| s.sound_effects)
+        .unwrap_or(true);
+    if enabled {
+        sound::play(cue);
+    }
+}
+
+fn saved_overlay_pos(ox: Option<i32>, oy: Option<i32>) -> Option<(i32, i32)> {
+    match (ox, oy) {
+        // Legacy Wayland outerPosition() wrote (0, 0) on every drag; treat that sentinel as unset
+        // so the overlay defaults to bottom-center / top-center instead of stuck at top-left.
+        (Some(0), Some(0)) => None,
+        (Some(x), Some(y)) => Some((x, y)),
+        _ => None,
+    }
 }
 
 fn emit_overlay_config(app: &AppHandle, state: &AppState) {
-    let (style, language, ox, oy) = state
+    let (cfg, ox, oy) = state
         .settings
         .lock()
-        .map(|s| {
+        .map(|s| (overlay_config_from_settings(&s), s.overlay_x, s.overlay_y))
+        .unwrap_or_else(|_| {
             (
-                s.overlay_style,
-                s.language.clone(),
-                s.overlay_x,
-                s.overlay_y,
+                OverlayConfigPayload {
+                    style: OverlayStyle::MonoTitaniumPill,
+                    language: "en".into(),
+                    show_overlay_text: true,
+                    secondary_language: None,
+                },
+                None,
+                None,
             )
-        })
-        .unwrap_or((OverlayStyle::MonoTitaniumPill, "en".into(), None, None));
+        });
+    let (w, h) = cfg.style.dimensions();
+    if let Ok(mut sz) = state.overlay_size.lock() {
+        *sz = (w, h);
+    }
     if let Some(win) = app.get_webview_window("status_pill") {
-        let (w, h) = style.dimensions();
-        let _ = win.set_size(tauri::LogicalSize::new(w, h));
-        if let (Some(x), Some(y)) = (ox, oy) {
-            let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
-        }
-        if style == OverlayStyle::None {
-            let _ = win.hide();
+        if cfg.style == OverlayStyle::None {
+            overlay_window::hide_overlay(&win);
+        } else {
+            overlay_window::resize_overlay(&win, w, h);
+            if let Some((x, y)) = saved_overlay_pos(ox, oy) {
+                overlay_window::move_overlay(app, &win, x, y, w, h);
+            }
         }
     }
-    let _ = app.emit(
-        "tinyvoice://overlay-config",
-        OverlayConfigPayload { style, language },
-    );
+    let _ = app.emit("tinyvoice://overlay-config", cfg);
 }
 
 fn show_pill(app: &AppHandle, state: &AppState, mode: &'static str, label: &str) {
-    let (style, language, ox, oy) = state
+    state.pill_generation.fetch_add(1, Ordering::SeqCst);
+    let (cfg, ox, oy) = state
         .settings
         .lock()
-        .map(|s| {
+        .map(|s| (overlay_config_from_settings(&s), s.overlay_x, s.overlay_y))
+        .unwrap_or_else(|_| {
             (
-                s.overlay_style,
-                s.language.clone(),
-                s.overlay_x,
-                s.overlay_y,
+                OverlayConfigPayload {
+                    style: OverlayStyle::MonoTitaniumPill,
+                    language: "en".into(),
+                    show_overlay_text: true,
+                    secondary_language: None,
+                },
+                None,
+                None,
             )
-        })
-        .unwrap_or((OverlayStyle::MonoTitaniumPill, "en".into(), None, None));
-    if style == OverlayStyle::None {
+        });
+    if cfg.style == OverlayStyle::None {
         return;
     }
-    let _ = app.emit(
-        "tinyvoice://overlay-config",
-        OverlayConfigPayload { style, language },
-    );
+    let (w, h) = cfg.style.dimensions();
+    if let Ok(mut sz) = state.overlay_size.lock() {
+        *sz = (w, h);
+    }
+    let _ = app.emit("tinyvoice://overlay-config", cfg.clone());
     let _ = app.emit(
         "tinyvoice://pill",
         PillPayload {
@@ -140,31 +196,24 @@ fn show_pill(app: &AppHandle, state: &AppState, mode: &'static str, label: &str)
         },
     );
     if let Some(win) = app.get_webview_window("status_pill") {
-        let (w, h) = style.dimensions();
-        let _ = win.set_size(tauri::LogicalSize::new(w, h));
-        if let (Some(x), Some(y)) = (ox, oy) {
-            let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
-        } else if let Ok(Some(monitor)) = app.primary_monitor() {
-            let size = monitor.size();
-            let pos = monitor.position();
-            let scale = monitor.scale_factor();
-            let pill_w = (w * scale) as i32;
-            let pill_h = (h * scale) as i32;
-            let x = pos.x + (size.width as i32 - pill_w) / 2;
-            let y = if style == OverlayStyle::TopEdgeRibbon {
-                pos.y + (12.0 * scale) as i32
-            } else {
-                pos.y + size.height as i32 - pill_h - (80.0 * scale) as i32
-            };
-            let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
-        }
-        let _ = win.show();
+        overlay_window::show_overlay(
+            app,
+            &win,
+            cfg.style.is_top_edge(),
+            w,
+            h,
+            saved_overlay_pos(ox, oy),
+        );
     }
 }
 
 fn hide_pill_later(app: AppHandle, state: Arc<AppState>, delay_ms: u64) {
+    let expected_gen = state.pill_generation.load(Ordering::SeqCst);
     thread::spawn(move || {
         thread::sleep(Duration::from_millis(delay_ms));
+        if state.pill_generation.load(Ordering::SeqCst) != expected_gen {
+            return;
+        }
         let still_idle = state
             .phase
             .lock()
@@ -172,7 +221,7 @@ fn hide_pill_later(app: AppHandle, state: Arc<AppState>, delay_ms: u64) {
             .unwrap_or(true);
         if still_idle {
             if let Some(win) = app.get_webview_window("status_pill") {
-                let _ = win.hide();
+                overlay_window::hide_overlay(&win);
             }
         }
     });
@@ -210,7 +259,7 @@ fn show_main_window(app: &AppHandle) {
 }
 
 fn start_dictation_inner(app: &AppHandle, state: &AppState) -> Result<(), String> {
-    let (pack_id, language, device_name, auto_lang, min_prob) = {
+    let (pack_id, language, device_name, auto_lang, min_prob, mixed_languages, secondary_pack, secondary_lang) = {
         let s = state
             .settings
             .lock()
@@ -224,6 +273,9 @@ fn start_dictation_inner(app: &AppHandle, state: &AppState) -> Result<(), String
             s.input_device.clone(),
             s.auto_language,
             s.min_lid_confidence,
+            s.mixed_languages,
+            s.secondary_pack_id.clone(),
+            s.secondary_language.clone(),
         )
     };
 
@@ -248,16 +300,32 @@ fn start_dictation_inner(app: &AppHandle, state: &AppState) -> Result<(), String
         .verified_language_paths(&pack_id, &effective_lang, &mdir)
         .map_err(|e| format!("Model check failed: {e}"))?;
 
+    let (extra_models, session_lang) = resolve_mixed_models(
+        app,
+        &state.catalog,
+        &mdir,
+        &effective_lang,
+        mixed_languages,
+        secondary_pack.as_deref(),
+        secondary_lang.as_deref(),
+    );
+
     if let Ok(mut phase) = state.phase.lock() {
         *phase = SessionPhase::Loading;
     }
     show_pill(app, state, "loading", "Loading model…");
     emit_status(app, state);
 
-    let generation = match state
-        .worker
-        .start_installed(mdir, &pack_id, &effective_lang)
-    {
+    let start_res = if extra_models.is_empty() {
+        state
+            .worker
+            .start_installed(mdir, &pack_id, &effective_lang)
+    } else {
+        state
+            .worker
+            .start_mixed_installed(mdir, &pack_id, &effective_lang, &extra_models)
+    };
+    let generation = match start_res {
         Ok(generation) => generation,
         Err(err) => {
             if let Ok(mut phase) = state.phase.lock() {
@@ -348,12 +416,28 @@ fn start_dictation_inner(app: &AppHandle, state: &AppState) -> Result<(), String
         })
         .map_err(|e| format!("spawn audio feeder: {e}"))?;
 
+    let live_typer_gen = if state
+        .settings
+        .lock()
+        .map(|s| s.live_typing && s.paste_method != settings::PasteMethod::CopyOnly)
+        .unwrap_or(false)
+    {
+        state
+            .live_typer
+            .lock()
+            .ok()
+            .map(|mut typer| typer.begin_session())
+    } else {
+        None
+    };
+
     if let Ok(mut active) = state.active.lock() {
         *active = Some(ActiveDictation {
             generation,
-            language: effective_lang,
+            language: session_lang,
             cancel_requested: false,
             audio_stop,
+            live_typer_gen,
         });
     }
     emit_status(app, state);
@@ -369,6 +453,7 @@ fn stop_dictation_inner(app: &AppHandle, state: &AppState) -> Result<(), String>
         sess.audio_stop.store(true, Ordering::Relaxed);
         sess.generation
     };
+    play_sound(state, SoundCue::Stop);
     if let Ok(mut phase) = state.phase.lock() {
         *phase = SessionPhase::Finalizing;
     }
@@ -381,15 +466,23 @@ fn stop_dictation_inner(app: &AppHandle, state: &AppState) -> Result<(), String>
 }
 
 fn cancel_dictation_inner(app: &AppHandle, state: &AppState) -> Result<(), String> {
-    let generation = {
+    let (generation, lt_gen) = {
         let mut active = state.active.lock().map_err(|_| "active lock poisoned")?;
         let Some(sess) = active.as_mut() else {
             return Ok(());
         };
         sess.cancel_requested = true;
         sess.audio_stop.store(true, Ordering::Relaxed);
-        sess.generation
+        (sess.generation, sess.live_typer_gen)
     };
+    if let Some(g) = lt_gen {
+        if let Ok(mut typer) = state.live_typer.lock() {
+            if typer.current_generation() == g {
+                typer.cancel();
+            }
+        }
+    }
+    play_sound(state, SoundCue::Cancel);
     let _ = state.worker.cancel(generation);
     emit_status(app, state);
     Ok(())
@@ -442,6 +535,7 @@ fn spawn_event_forwarder(app: AppHandle, state: Arc<AppState>) {
                         if let Ok(mut p) = state.phase.lock() {
                             *p = SessionPhase::Listening;
                         }
+                        play_sound(&state, SoundCue::Start);
                         show_pill(&app, &state, "recording", "Recording");
                         emit_status(&app, &state);
                     }
@@ -451,18 +545,35 @@ fn spawn_event_forwarder(app: AppHandle, state: Arc<AppState>) {
                         tentative,
                         ..
                     } => {
-                        let is_canceled = state
+                        let (is_canceled, lt_gen) = state
                             .active
                             .lock()
                             .ok()
-                            .and_then(|g| g.as_ref().map(|a| a.cancel_requested))
-                            .unwrap_or(true);
+                            .and_then(|g| {
+                                g.as_ref().map(|a| (a.cancel_requested, a.live_typer_gen))
+                            })
+                            .unwrap_or((true, None));
                         if !is_canceled
                             && matches!(
                                 kind,
                                 UpdateKind::Partial | UpdateKind::Commit | UpdateKind::Replace
                             )
                         {
+                            if let Some(g) = lt_gen {
+                                let paste_method = state
+                                    .settings
+                                    .lock()
+                                    .map(|s| s.paste_method)
+                                    .unwrap_or_default();
+                                let full_text = format!("{committed}{tentative}");
+                                if let Ok(mut typer) = state.live_typer.lock() {
+                                    let _ = typer.update_for_generation(
+                                        g,
+                                        &full_text,
+                                        paste_method,
+                                    );
+                                }
+                            }
                             let _ = app.emit(
                                 "tinyvoice://partial",
                                 PartialPayload {
@@ -473,21 +584,29 @@ fn spawn_event_forwarder(app: AppHandle, state: Arc<AppState>) {
                         }
                     }
                     WorkerEvent::Final { text, .. } => {
-                        let (canceled, lang) = if let Ok(mut active) = state.active.lock() {
+                        let (canceled, lang, lt_gen) = if let Ok(mut active) = state.active.lock() {
                             if let Some(sess) = active.take() {
                                 sess.audio_stop.store(true, Ordering::Relaxed);
-                                (sess.cancel_requested, sess.language)
+                                (sess.cancel_requested, sess.language, sess.live_typer_gen)
                             } else {
-                                (true, String::new())
+                                (true, String::new(), None)
                             }
                         } else {
-                            (true, String::new())
+                            (true, String::new(), None)
                         };
                         if let Ok(mut p) = state.phase.lock() {
                             *p = SessionPhase::Idle;
                         }
                         emit_status(&app, &state);
-                        if !canceled {
+                        if canceled {
+                            if let Some(g) = lt_gen {
+                                if let Ok(mut typer) = state.live_typer.lock() {
+                                    if typer.current_generation() == g {
+                                        typer.cancel();
+                                    }
+                                }
+                            }
+                        } else {
                             let (paste_method, restore_cb, history_on) = state
                                 .settings
                                 .lock()
@@ -498,8 +617,31 @@ fn spawn_event_forwarder(app: AppHandle, state: Arc<AppState>) {
                             let final_text = text.clone();
                             let final_lang = lang.clone();
                             thread::spawn(move || {
-                                let outcome =
-                                    paste::insert_final_text(&final_text, paste_method, restore_cb);
+                                let outcome = if let Some(g) = lt_gen {
+                                    if let Ok(mut typer) = state_clone.live_typer.lock() {
+                                        if typer.current_generation() == g {
+                                            typer.finish(&final_text, paste_method, restore_cb)
+                                        } else {
+                                            paste::insert_final_text(
+                                                &final_text,
+                                                paste_method,
+                                                restore_cb,
+                                            )
+                                        }
+                                    } else {
+                                        paste::insert_final_text(
+                                            &final_text,
+                                            paste_method,
+                                            restore_cb,
+                                        )
+                                    }
+                                } else {
+                                    paste::insert_final_text(
+                                        &final_text,
+                                        paste_method,
+                                        restore_cb,
+                                    )
+                                };
                                 let _ = history::append_history(
                                     history_on,
                                     &final_lang,
@@ -527,9 +669,21 @@ fn spawn_event_forwarder(app: AppHandle, state: Arc<AppState>) {
                         }
                     }
                     WorkerEvent::Canceled { .. } => {
-                        if let Ok(mut active) = state.active.lock() {
+                        let lt_gen = if let Ok(mut active) = state.active.lock() {
                             if let Some(sess) = active.take() {
                                 sess.audio_stop.store(true, Ordering::Relaxed);
+                                sess.live_typer_gen
+                            } else {
+                                None
+                            }
+                        } else {
+                            None
+                        };
+                        if let Some(g) = lt_gen {
+                            if let Ok(mut typer) = state.live_typer.lock() {
+                                if typer.current_generation() == g {
+                                    typer.cancel();
+                                }
                             }
                         }
                         if let Ok(mut p) = state.phase.lock() {
@@ -547,9 +701,21 @@ fn spawn_event_forwarder(app: AppHandle, state: Arc<AppState>) {
                         emit_status(&app, &state);
                     }
                     WorkerEvent::Error { message, .. } => {
-                        if let Ok(mut active) = state.active.lock() {
+                        let lt_gen = if let Ok(mut active) = state.active.lock() {
                             if let Some(sess) = active.take() {
                                 sess.audio_stop.store(true, Ordering::Relaxed);
+                                sess.live_typer_gen
+                            } else {
+                                None
+                            }
+                        } else {
+                            None
+                        };
+                        if let Some(g) = lt_gen {
+                            if let Ok(mut typer) = state.live_typer.lock() {
+                                if typer.current_generation() == g {
+                                    typer.cancel();
+                                }
                             }
                         }
                         if let Ok(mut p) = state.phase.lock() {
@@ -620,14 +786,92 @@ fn get_overlay_config(state: State<'_, Arc<AppState>>) -> OverlayConfigPayload {
     state
         .settings
         .lock()
-        .map(|s| OverlayConfigPayload {
-            style: s.overlay_style,
-            language: s.language.clone(),
-        })
+        .map(|s| overlay_config_from_settings(&s))
         .unwrap_or(OverlayConfigPayload {
             style: OverlayStyle::MonoTitaniumPill,
             language: "en".into(),
+            show_overlay_text: true,
+            secondary_language: None,
         })
+}
+
+#[tauri::command]
+fn resize_overlay(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    width: f64,
+    height: f64,
+) -> Result<(), String> {
+    if !width.is_finite() || !height.is_finite() {
+        return Err("invalid overlay dimensions".into());
+    }
+    let w = width.clamp(1.0, 720.0);
+    let h = height.clamp(1.0, 600.0);
+    if let Ok(mut sz) = state.overlay_size.lock() {
+        *sz = (w, h);
+    }
+    if let Some(win) = app.get_webview_window("status_pill") {
+        overlay_window::resize_overlay(&win, w, h);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn move_overlay(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    x: i32,
+    y: i32,
+    save: Option<bool>,
+) -> Result<(i32, i32), String> {
+    let (w, h) = state.overlay_size.lock().map(|sz| *sz).unwrap_or((268.0, 96.0));
+    let (final_x, final_y) = if let Some(win) = app.get_webview_window("status_pill") {
+        overlay_window::move_overlay(&app, &win, x, y, w, h);
+        overlay_window::current_position()
+    } else {
+        (x, y)
+    };
+    let mut guard = state
+        .settings
+        .lock()
+        .map_err(|_| "settings lock poisoned")?;
+    guard.overlay_x = Some(final_x);
+    guard.overlay_y = Some(final_y);
+    if save.unwrap_or(true) {
+        settings::save_settings(&guard)?;
+    }
+    Ok((final_x, final_y))
+}
+
+#[tauri::command]
+fn move_overlay_by(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    dx: i32,
+    dy: i32,
+) -> Result<(i32, i32), String> {
+    let (w, h) = state.overlay_size.lock().map(|sz| *sz).unwrap_or((268.0, 96.0));
+    let (final_x, final_y) = if let Some(win) = app.get_webview_window("status_pill") {
+        overlay_window::move_overlay_by(&app, &win, dx, dy, w, h)
+    } else {
+        overlay_window::current_position()
+    };
+    if let Ok(mut guard) = state.settings.lock() {
+        guard.overlay_x = Some(final_x);
+        guard.overlay_y = Some(final_y);
+    }
+    Ok((final_x, final_y))
+}
+
+#[tauri::command]
+fn set_overlay_input_region(
+    app: AppHandle,
+    rect: Option<(i32, i32, i32, i32)>,
+) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window("status_pill") {
+        overlay_window::set_input_region(&win, rect);
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -920,13 +1164,67 @@ fn import_local_file(
     Ok(())
 }
 
+fn resolve_mixed_models(
+    app: &AppHandle,
+    catalog: &tinyvoice_core::catalog::Catalog,
+    mdir: &Path,
+    primary_lang: &str,
+    mixed_enabled: bool,
+    secondary_pack: Option<&str>,
+    secondary_lang: Option<&str>,
+) -> (Vec<LanguageModelSpec>, String) {
+    if !mixed_enabled {
+        return (Vec::new(), primary_lang.to_string());
+    }
+    let (Some(sec_pack), Some(sec_lang)) = (
+        secondary_pack.filter(|p| !p.trim().is_empty()),
+        secondary_lang.filter(|l| !l.trim().is_empty()),
+    ) else {
+        let _ = app.emit(
+            "tinyvoice://notice",
+            format!(
+                "Mixed-language mode needs a second pack and language selected; continuing with '{primary_lang}'."
+            ),
+        );
+        return (Vec::new(), primary_lang.to_string());
+    };
+    if sec_lang.eq_ignore_ascii_case(primary_lang) {
+        return (Vec::new(), primary_lang.to_string());
+    }
+    if catalog.verified_asset_path("tiny-lid", mdir).is_err() {
+        let _ = app.emit(
+            "tinyvoice://notice",
+            format!(
+                "Mixed-language mode needs 'tiny-lid' installed (Models tab); continuing with '{primary_lang}'."
+            ),
+        );
+        return (Vec::new(), primary_lang.to_string());
+    }
+    if let Err(err) = catalog.verified_language_paths(sec_pack, sec_lang, mdir) {
+        let _ = app.emit(
+            "tinyvoice://notice",
+            format!(
+                "Mixed-language second pack '{sec_pack}' ({sec_lang}) unavailable ({err}); continuing with '{primary_lang}'."
+            ),
+        );
+        return (Vec::new(), primary_lang.to_string());
+    }
+    (
+        vec![LanguageModelSpec {
+            pack_id: sec_pack.to_string(),
+            lang: sec_lang.to_string(),
+        }],
+        format!("{primary_lang}+{sec_lang}"),
+    )
+}
+
 #[tauri::command]
 fn transcribe_file(
     app: AppHandle,
     state: State<'_, Arc<AppState>>,
     path: String,
 ) -> Result<(), String> {
-    let (pack_id, language, auto_lang, min_prob, history_on) = {
+    let (pack_id, language, auto_lang, min_prob, history_on, mixed_languages, secondary_pack, secondary_lang) = {
         let s = state
             .settings
             .lock()
@@ -941,6 +1239,9 @@ fn transcribe_file(
             s.auto_language,
             s.min_lid_confidence,
             s.history_enabled,
+            s.mixed_languages,
+            s.secondary_pack_id.clone(),
+            s.secondary_language.clone(),
         )
     };
     let mdir = settings::models_dir();
@@ -948,6 +1249,16 @@ fn transcribe_file(
         .catalog
         .verified_language_paths(&pack_id, &language, &mdir)
         .map_err(|e| format!("Model verification failed: {e}"))?;
+
+    let (extra_models, mixed_label) = resolve_mixed_models(
+        &app,
+        &state.catalog,
+        &mdir,
+        &language,
+        mixed_languages,
+        secondary_pack.as_deref(),
+        secondary_lang.as_deref(),
+    );
 
     let cancel = Arc::new(AtomicBool::new(false));
     {
@@ -973,55 +1284,82 @@ fn transcribe_file(
                 return;
             }
         };
-        let mut resolved_lang = language.clone();
-        let mut resolved_model = model;
-        if auto_lang && st.catalog.verified_asset_path("tiny-lid", &mdir).is_ok() {
-            let probe_len = pcm.len().min(30 * 16_000);
-            if probe_len > 0 {
-                if let Ok(Some((detected, _conf))) = recognition::detect_installed_language(
-                    &st.catalog,
-                    &mdir,
-                    &pcm[..probe_len],
-                    min_prob,
-                ) {
-                    if let Some(p) = st.catalog.packs.iter().find(|p| {
-                        p.languages
-                            .iter()
-                            .any(|l| l.eq_ignore_ascii_case(&detected))
-                    }) {
-                        if let Ok((dm, _)) =
-                            st.catalog.verified_language_paths(&p.id, &detected, &mdir)
-                        {
-                            resolved_lang = detected;
-                            resolved_model = dm;
+        let total = pcm.len();
+        let app_p = app.clone();
+        let chunks: Vec<Vec<f32>> = pcm.chunks(16_000).map(Vec::from).collect();
+        let (res, resolved_lang) = if !extra_models.is_empty() {
+            let r = recognition::decode_file_mixed_installed_with_progress(
+                &st.catalog,
+                &mdir,
+                &pack_id,
+                &language,
+                &extra_models,
+                chunks,
+                total,
+                Some(&cancel),
+                |progress| {
+                    let _ = app_p.emit(
+                        "tinyvoice://file-progress",
+                        FileProgressPayload {
+                            progress,
+                            text: None,
+                            done: false,
+                            canceled: false,
+                            error: None,
+                        },
+                    );
+                },
+            );
+            (r, mixed_label)
+        } else {
+            let mut resolved_lang = language.clone();
+            let mut resolved_model = model;
+            if auto_lang && st.catalog.verified_asset_path("tiny-lid", &mdir).is_ok() {
+                let probe_len = pcm.len().min(30 * 16_000);
+                if probe_len > 0 {
+                    if let Ok(Some((detected, _conf))) = recognition::detect_installed_language(
+                        &st.catalog,
+                        &mdir,
+                        &pcm[..probe_len],
+                        min_prob,
+                    ) {
+                        if let Some(p) = st.catalog.packs.iter().find(|p| {
+                            p.languages
+                                .iter()
+                                .any(|l| l.eq_ignore_ascii_case(&detected))
+                        }) {
+                            if let Ok((dm, _)) =
+                                st.catalog.verified_language_paths(&p.id, &detected, &mdir)
+                            {
+                                resolved_lang = detected;
+                                resolved_model = dm;
+                            }
                         }
                     }
                 }
             }
-        }
-        let total = pcm.len();
-        let app_p = app.clone();
-        let chunks: Vec<Vec<f32>> = pcm.chunks(16_000).map(Vec::from).collect();
-        let res = recognition::decode_file_with_progress(
-            &resolved_model,
-            &vad,
-            &resolved_lang,
-            chunks,
-            total,
-            Some(&cancel),
-            |progress| {
-                let _ = app_p.emit(
-                    "tinyvoice://file-progress",
-                    FileProgressPayload {
-                        progress,
-                        text: None,
-                        done: false,
-                        canceled: false,
-                        error: None,
-                    },
-                );
-            },
-        );
+            let r = recognition::decode_file_with_progress(
+                &resolved_model,
+                &vad,
+                &resolved_lang,
+                chunks,
+                total,
+                Some(&cancel),
+                |progress| {
+                    let _ = app_p.emit(
+                        "tinyvoice://file-progress",
+                        FileProgressPayload {
+                            progress,
+                            text: None,
+                            done: false,
+                            canceled: false,
+                            error: None,
+                        },
+                    );
+                },
+            );
+            (r, resolved_lang)
+        };
         if let Ok(mut fc) = st.file_cancel.lock() {
             *fc = None;
         }
@@ -1147,6 +1485,15 @@ pub fn run() {
         .setup(move |app| {
             let handle = app.handle().clone();
 
+            // Initialize Wayland layer-shell before status_pill is ever mapped/shown.
+            if let Some(pill_win) = handle.get_webview_window("status_pill") {
+                overlay_window::init_overlay(&pill_win);
+                eprintln!(
+                    "TinyVoice overlay layer-shell active: {}",
+                    overlay_window::is_layer_shell_active()
+                );
+            }
+
             let open_item =
                 MenuItem::with_id(&handle, "open", "Open TinyVoice", true, None::<&str>)?;
             let toggle_item = MenuItem::with_id(
@@ -1265,6 +1612,10 @@ pub fn run() {
             install_wayland_toggle_entry,
             enable_wayland_autopaste,
             get_overlay_config,
+            resize_overlay,
+            move_overlay,
+            move_overlay_by,
+            set_overlay_input_region,
             save_overlay_position,
             preview_overlay,
         ])

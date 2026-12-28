@@ -1,5 +1,48 @@
+/// XKB keysym for BackSpace.
+pub const XK_BACKSPACE: i32 = 0xFF08;
+/// XKB keysym for Return.
+pub const XK_RETURN: i32 = 0xFF0D;
+/// XKB keysym for Tab.
+pub const XK_TAB: i32 = 0xFF09;
+
+/// Map a Unicode character to its XKB keysym (`i32` for RemoteDesktop `NotifyKeyboardKeysym`).
+///
+/// - ASCII printable (`0x20..=0x7E`) and Latin-1 (`0xA0..=0xFF`) map directly to their codepoint.
+/// - Higher Unicode scalar values (`0x0100..=0x10FFFF`, e.g. Malayalam, Cyrillic, emoji) map to
+///   `0x0100_0000 | codepoint`.
+pub fn char_to_keysym(ch: char) -> Option<i32> {
+    match ch {
+        '\n' | '\r' => Some(XK_RETURN),
+        '\t' => Some(XK_TAB),
+        '\x08' => Some(XK_BACKSPACE),
+        _ => {
+            let cp = ch as u32;
+            if (0x0020..=0x007E).contains(&cp) || (0x00A0..=0x00FF).contains(&cp) {
+                Some(cp as i32)
+            } else if (0x0100..=0x10FFFF).contains(&cp) {
+                Some((0x0100_0000 | cp) as i32)
+            } else {
+                None
+            }
+        }
+    }
+}
+
+/// Convert text into a sequence of `(keysym, pressed)` press/release pairs.
+pub fn text_to_keysym_events(text: &str) -> Vec<(i32, bool)> {
+    let mut events = Vec::with_capacity(text.chars().count() * 2);
+    for ch in text.chars() {
+        if let Some(sym) = char_to_keysym(ch) {
+            events.push((sym, true));
+            events.push((sym, false));
+        }
+    }
+    events
+}
+
 #[cfg(target_os = "linux")]
 mod linux {
+    use super::{text_to_keysym_events, XK_BACKSPACE};
     use crate::settings::{config_dir, PasteMethod};
     use std::collections::HashMap;
     use std::path::PathBuf;
@@ -23,6 +66,10 @@ mod linux {
         },
         Paste {
             method: PasteMethod,
+            reply: mpsc::SyncSender<Result<(), String>>,
+        },
+        Keysyms {
+            events: Vec<(i32, bool)>,
             reply: mpsc::SyncSender<Result<(), String>>,
         },
     }
@@ -295,6 +342,25 @@ mod linux {
         Ok(())
     }
 
+    fn keysym_event(
+        conn: &Connection,
+        session: &OwnedObjectPath,
+        keysym: i32,
+        pressed: bool,
+    ) -> Result<(), String> {
+        let opts: HashMap<&str, Value<'_>> = HashMap::new();
+        let state: u32 = if pressed { 1 } else { 0 };
+        conn.call_method(
+            Some("org.freedesktop.portal.Desktop"),
+            "/org/freedesktop/portal/desktop",
+            Some("org.freedesktop.portal.RemoteDesktop"),
+            "NotifyKeyboardKeysym",
+            &(session, opts, keysym, state),
+        )
+        .map_err(|e| format!("NotifyKeyboardKeysym: {e}"))?;
+        Ok(())
+    }
+
     fn send_chord(
         conn: &Connection,
         session: &OwnedObjectPath,
@@ -323,9 +389,68 @@ mod linux {
             ],
             PasteMethod::CopyOnly => return Ok(()),
         };
+
+        // Best-effort clear of virtual modifiers in case a previous chord aborted mid-way.
+        let _ = key_event(conn, session, KEY_LEFTCTRL, false);
+        let _ = key_event(conn, session, KEY_LEFTSHIFT, false);
+        thread::sleep(Duration::from_millis(6));
+
+        let mut held: Vec<i32> = Vec::with_capacity(4);
+        let mut first_err: Option<String> = None;
         for &(code, pressed) in seq {
-            key_event(conn, session, code, pressed)?;
-            thread::sleep(Duration::from_millis(8));
+            match key_event(conn, session, code, pressed) {
+                Ok(()) => {
+                    if pressed {
+                        held.push(code);
+                    } else if let Some(pos) = held.iter().rposition(|&k| k == code) {
+                        held.remove(pos);
+                    }
+                    thread::sleep(Duration::from_millis(14));
+                }
+                Err(e) => {
+                    first_err = Some(e);
+                    break;
+                }
+            }
+        }
+        // Always release any keys we successfully pressed so modifiers never stay stuck.
+        for code in held.into_iter().rev() {
+            let _ = key_event(conn, session, code, false);
+        }
+        if let Some(err) = first_err {
+            return Err(err);
+        }
+        Ok(())
+    }
+
+    fn send_keysym_batch(
+        conn: &Connection,
+        session: &OwnedObjectPath,
+        events: &[(i32, bool)],
+    ) -> Result<(), String> {
+        let mut held: Vec<i32> = Vec::with_capacity(2);
+        let mut first_err: Option<String> = None;
+        for &(sym, pressed) in events {
+            match keysym_event(conn, session, sym, pressed) {
+                Ok(()) => {
+                    if pressed {
+                        held.push(sym);
+                    } else if let Some(pos) = held.iter().rposition(|&k| k == sym) {
+                        held.remove(pos);
+                    }
+                    thread::sleep(Duration::from_millis(2));
+                }
+                Err(e) => {
+                    first_err = Some(e);
+                    break;
+                }
+            }
+        }
+        for sym in held.into_iter().rev() {
+            let _ = keysym_event(conn, session, sym, false);
+        }
+        if let Some(err) = first_err {
+            return Err(err);
         }
         Ok(())
     }
@@ -350,7 +475,8 @@ mod linux {
                                 let msg = format!("session dbus: {e}");
                                 match cmd {
                                     PortalCmd::Connect { reply }
-                                    | PortalCmd::Paste { reply, .. } => {
+                                    | PortalCmd::Paste { reply, .. }
+                                    | PortalCmd::Keysyms { reply, .. } => {
                                         let _ = reply.send(Err(msg));
                                     }
                                 }
@@ -378,6 +504,7 @@ mod linux {
                             }
                         }
                         PortalCmd::Paste { method, reply } => {
+                            let had_saved = has_saved_token();
                             if session.is_none() {
                                 match open_session(c) {
                                     Ok(s) => {
@@ -391,13 +518,64 @@ mod linux {
                                     }
                                 }
                             }
+                            let first_res = {
+                                let s = session.as_ref().expect("session initialized");
+                                send_chord(c, s, method)
+                            };
+                            match first_res {
+                                Ok(()) => {
+                                    let _ = reply.send(Ok(()));
+                                }
+                                Err(first_err) => {
+                                    // Session may have been revoked or reset; reconnect once if we have a saved token.
+                                    session = None;
+                                    READY.store(false, Ordering::Relaxed);
+                                    if had_saved || has_saved_token() {
+                                        if let Ok(new_s) = open_session(c) {
+                                            let retry_res = send_chord(c, &new_s, method);
+                                            if retry_res.is_ok() {
+                                                session = Some(new_s);
+                                                READY.store(true, Ordering::Relaxed);
+                                            }
+                                            let _ = reply.send(retry_res);
+                                            continue;
+                                        }
+                                    }
+                                    let _ = reply.send(Err(first_err));
+                                }
+                            }
+                        }
+                        PortalCmd::Keysyms { events, reply } => {
+                            if events.is_empty() {
+                                let _ = reply.send(Ok(()));
+                                continue;
+                            }
+                            // Never pop a permission dialog mid-dictation during live typing.
+                            if session.is_none() {
+                                if !has_saved_token() {
+                                    let _ = reply.send(Err(
+                                        "Wayland RemoteDesktop portal not authorized".into(),
+                                    ));
+                                    continue;
+                                }
+                                match open_session(c) {
+                                    Ok(s) => {
+                                        session = Some(s);
+                                        READY.store(true, Ordering::Relaxed);
+                                    }
+                                    Err(e) => {
+                                        READY.store(false, Ordering::Relaxed);
+                                        let _ = reply.send(Err(e));
+                                        continue;
+                                    }
+                                }
+                            }
                             let s = session.as_ref().expect("session initialized");
-                            match send_chord(c, s, method) {
+                            match send_keysym_batch(c, s, &events) {
                                 Ok(()) => {
                                     let _ = reply.send(Ok(()));
                                 }
                                 Err(e) => {
-                                    // Session may have been revoked; drop it so next call re-negotiates.
                                     session = None;
                                     READY.store(false, Ordering::Relaxed);
                                     let _ = reply.send(Err(e));
@@ -442,10 +620,48 @@ mod linux {
             .recv_timeout(Duration::from_secs(45))
             .map_err(|_| "timed out waiting for Wayland paste".to_string())?
     }
+
+    pub fn send_keysyms(events: &[(i32, bool)]) -> Result<(), String> {
+        if events.is_empty() {
+            return Ok(());
+        }
+        let tx = ensure_worker()?;
+        let (reply_tx, reply_rx) = mpsc::sync_channel(1);
+        tx.send(PortalCmd::Keysyms {
+            events: events.to_vec(),
+            reply: reply_tx,
+        })
+        .map_err(|_| "portal thread closed".to_string())?;
+        reply_rx
+            .recv_timeout(Duration::from_secs(15))
+            .map_err(|_| "timed out waiting for Wayland keysym typing".to_string())?
+    }
+
+    pub fn send_text_keysyms(text: &str) -> Result<(), String> {
+        let events = text_to_keysym_events(text);
+        send_keysyms(&events)
+    }
+
+    pub fn send_backspaces(count: usize) -> Result<(), String> {
+        if count == 0 {
+            return Ok(());
+        }
+        let mut events = Vec::with_capacity(count * 2);
+        for _ in 0..count {
+            events.push((XK_BACKSPACE, true));
+            events.push((XK_BACKSPACE, false));
+        }
+        send_keysyms(&events)
+    }
 }
 
 #[cfg(target_os = "linux")]
-pub use linux::{connect_portal, has_saved_token, is_ready, send_paste_chord};
+pub use linux::{
+    connect_portal, has_saved_token, is_ready, send_backspaces, send_paste_chord, send_text_keysyms,
+};
+#[cfg(target_os = "linux")]
+#[allow(unused_imports)]
+pub use linux::send_keysyms;
 
 #[cfg(not(target_os = "linux"))]
 pub fn is_ready() -> bool {
@@ -462,4 +678,50 @@ pub fn connect_portal() -> Result<(), String> {
 #[cfg(not(target_os = "linux"))]
 pub fn send_paste_chord(_method: crate::settings::PasteMethod) -> Result<(), String> {
     Err("not applicable".into())
+}
+#[cfg(not(target_os = "linux"))]
+pub fn send_keysyms(_events: &[(i32, bool)]) -> Result<(), String> {
+    Err("not applicable".into())
+}
+#[cfg(not(target_os = "linux"))]
+pub fn send_text_keysyms(_text: &str) -> Result<(), String> {
+    Err("not applicable".into())
+}
+#[cfg(not(target_os = "linux"))]
+pub fn send_backspaces(_count: usize) -> Result<(), String> {
+    Err("not applicable".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn char_to_keysym_maps_ascii_latin1_control_and_unicode() {
+        assert_eq!(char_to_keysym('a'), Some(0x61));
+        assert_eq!(char_to_keysym(' '), Some(0x20));
+        assert_eq!(char_to_keysym('~'), Some(0x7E));
+        assert_eq!(char_to_keysym('\n'), Some(XK_RETURN));
+        assert_eq!(char_to_keysym('\t'), Some(XK_TAB));
+        assert_eq!(char_to_keysym('\x08'), Some(XK_BACKSPACE));
+        assert_eq!(char_to_keysym('é'), Some(0x00E9));
+        // Malayalam letter 'ന' (U+0D28)
+        assert_eq!(char_to_keysym('ന'), Some((0x0100_0000 | 0x0D28) as i32));
+        // Control char outside handled set is skipped.
+        assert_eq!(char_to_keysym('\x00'), None);
+    }
+
+    #[test]
+    fn text_to_keysym_events_emits_press_and_release_pairs() {
+        let events = text_to_keysym_events("Aന");
+        assert_eq!(
+            events,
+            vec![
+                (0x41, true),
+                (0x41, false),
+                ((0x0100_0000 | 0x0D28) as i32, true),
+                ((0x0100_0000 | 0x0D28) as i32, false),
+            ]
+        );
+    }
 }

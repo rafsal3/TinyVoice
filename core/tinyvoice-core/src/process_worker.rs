@@ -6,9 +6,10 @@
 //! Lock discipline: `shared.0` is never held across pipe writes, `child.wait()`, or `thread::join()`.
 use crate::catalog::Catalog;
 use crate::idle::IdlePolicy;
-use crate::ipc::{self, Frame, PROTOCOL_VERSION, WorkerRequest, WorkerResponse};
+use crate::ipc::{self, Frame, LanguageModelSpec, PROTOCOL_VERSION, WorkerRequest, WorkerResponse};
+use crate::mixed;
 use crate::recognition;
-use crate::worker::{CoreWorker, WorkerConfig, WorkerError, WorkerEvent};
+use crate::worker::{CoreWorker, ModelSpec, WorkerConfig, WorkerError, WorkerEvent};
 use std::collections::{HashMap, VecDeque};
 use std::error::Error;
 use std::io::{self, BufReader, BufWriter};
@@ -105,6 +106,16 @@ impl ProcessWorker {
         pack_id: &str,
         lang: &str,
     ) -> Result<u64, WorkerError> {
+        self.start_mixed_installed(models_dir, pack_id, lang, &[])
+    }
+
+    pub fn start_mixed_installed(
+        &self,
+        models_dir: PathBuf,
+        pack_id: &str,
+        lang: &str,
+        extra_models: &[LanguageModelSpec],
+    ) -> Result<u64, WorkerError> {
         let (lock, cvar) = &*self.shared;
         let (stdin, generation) = {
             let mut state = lock.lock().map_err(|_| WorkerError::Closed)?;
@@ -191,6 +202,7 @@ impl ProcessWorker {
             models_dir,
             pack_id: pack_id.to_owned(),
             lang: lang.to_owned(),
+            extra_models: extra_models.to_vec(),
         };
         if let Err(error) = write_control_to(&stdin, &request) {
             let detached = {
@@ -850,6 +862,7 @@ pub fn run_stdio_worker(catalog: &Catalog) -> Result<(), Box<dyn Error>> {
                         models_dir,
                         pack_id,
                         lang,
+                        extra_models,
                     } => {
                         if generation == 0 || generation <= highest_generation {
                             send_response(
@@ -950,11 +963,47 @@ pub fn run_stdio_worker(catalog: &Catalog) -> Result<(), Box<dyn Error>> {
                             worker = Some(created);
                         }
                         let core = worker.as_ref().expect("created above");
-                        let (model, vad) = match catalog
-                            .verified_language_paths(&pack_id, &lang, &models_dir)
-                        {
-                            Ok(paths) => paths,
-                            Err(message) => {
+                        let start_result = if extra_models.is_empty() {
+                            match catalog.verified_language_paths(&pack_id, &lang, &models_dir) {
+                                Ok((model, vad)) => core.start(model, vad, lang),
+                                Err(message) => {
+                                    send_response(
+                                        &stdout,
+                                        &WorkerResponse::Error {
+                                            generation,
+                                            message,
+                                        },
+                                    )?;
+                                    continue;
+                                }
+                            }
+                        } else {
+                            let mut specs = Vec::with_capacity(1 + extra_models.len());
+                            let mut verify_err: Option<String> = None;
+                            match catalog.verified_language_paths(&pack_id, &lang, &models_dir) {
+                                Ok((model, vad)) => specs.push(ModelSpec { model, vad, lang }),
+                                Err(message) => verify_err = Some(message),
+                            }
+                            if verify_err.is_none() {
+                                for extra in extra_models {
+                                    match catalog.verified_language_paths(
+                                        &extra.pack_id,
+                                        &extra.lang,
+                                        &models_dir,
+                                    ) {
+                                        Ok((model, vad)) => specs.push(ModelSpec {
+                                            model,
+                                            vad,
+                                            lang: extra.lang,
+                                        }),
+                                        Err(message) => {
+                                            verify_err = Some(message);
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                            if let Some(message) = verify_err {
                                 send_response(
                                     &stdout,
                                     &WorkerResponse::Error {
@@ -964,8 +1013,29 @@ pub fn run_stdio_worker(catalog: &Catalog) -> Result<(), Box<dyn Error>> {
                                 )?;
                                 continue;
                             }
+                            let unique = mixed::dedup_by_lang(specs, |spec| &spec.lang);
+                            if unique.len() == 1 {
+                                let only = &unique[0];
+                                core.start(only.model.clone(), only.vad.clone(), only.lang.clone())
+                            } else {
+                                let lid_path =
+                                    match catalog.verified_asset_path("tiny-lid", &models_dir) {
+                                        Ok(path) => path,
+                                        Err(message) => {
+                                            send_response(
+                                                &stdout,
+                                                &WorkerResponse::Error {
+                                                    generation,
+                                                    message,
+                                                },
+                                            )?;
+                                            continue;
+                                        }
+                                    };
+                                core.start_mixed(unique, lid_path)
+                            }
                         };
-                        match core.start(model, vad, lang) {
+                        match start_result {
                             Ok(worker_gen) => {
                                 loaded = true;
                                 if let Ok(mut map) = active_map.lock() {

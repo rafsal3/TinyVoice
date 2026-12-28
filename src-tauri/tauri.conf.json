@@ -66,6 +66,9 @@
       "deb": {
         "depends": [
           "libssl3t64 | libssl3"
+        ],
+        "recommends": [
+          "libgtk-layer-shell0"
         ]
       }
     },

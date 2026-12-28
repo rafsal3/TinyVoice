@@ -5,6 +5,7 @@ pub mod catalog;
 pub mod download;
 pub mod idle;
 pub mod ipc;
+pub mod mixed;
 pub mod pack;
 pub mod process_worker;
 pub mod recognition;

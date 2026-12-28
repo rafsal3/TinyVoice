@@ -1,8 +1,27 @@
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { Eye, Move } from "lucide-react";
 import { OVERLAY_CATALOG } from "../overlays/catalog";
 import OverlayRenderer from "../overlays/OverlayRenderer";
 import type { OverlayStyle } from "../types";
+
+type BackdropMode = "dark" | "white" | "grid";
+
+const BACKDROP_STYLE: Record<BackdropMode, CSSProperties> = {
+  dark: {
+    background:
+      "radial-gradient(circle at 20% 20%, rgba(56,189,248,0.09), transparent 45%), linear-gradient(145deg,#181c24,#0f1115)",
+  },
+  white: {
+    background: "#ffffff",
+  },
+  grid: {
+    backgroundColor: "#e4e4e7",
+    backgroundImage:
+      "linear-gradient(45deg,#cbd5e1 25%,transparent 25%),linear-gradient(-45deg,#cbd5e1 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#cbd5e1 75%),linear-gradient(-45deg,transparent 75%,#cbd5e1 75%)",
+    backgroundSize: "16px 16px",
+    backgroundPosition: "0 0, 0 8px, 8px -8px, -8px 0",
+  },
+};
 
 export default function OverlayPicker({
   value,
@@ -16,6 +35,10 @@ export default function OverlayPicker({
   onPreviewOnScreen: () => Promise<void>;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const [backdrop, setBackdrop] = useState<BackdropMode>("white");
+
+  const emptyTextCls =
+    backdrop === "dark" ? "text-zinc-400" : "text-zinc-600";
 
   return (
     <div className="flex flex-col gap-3">
@@ -27,7 +50,28 @@ export default function OverlayPicker({
             <span className="text-sky-300">LIVE</span>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            className="flex items-center rounded-lg border border-zinc-800 bg-[#0d0f14] p-0.5 text-[11px]"
+            role="group"
+            aria-label="Preview backdrop"
+          >
+            {(["dark", "white", "grid"] as BackdropMode[]).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => setBackdrop(mode)}
+                className={`rounded-md px-2 py-1 capitalize transition ${
+                  backdrop === mode
+                    ? "bg-zinc-100 font-semibold text-zinc-950"
+                    : "text-zinc-400 hover:text-zinc-100"
+                }`}
+              >
+                {mode}
+              </button>
+            ))}
+          </div>
+
           {value !== "none" && (
             <button
               type="button"
@@ -50,16 +94,15 @@ export default function OverlayPicker({
 
       {/* Selected style live preview card */}
       <div
-        className="relative flex min-h-[116px] items-center justify-center overflow-hidden rounded-xl border border-zinc-800"
-        style={{
-          background:
-            "radial-gradient(circle at 20% 20%, rgba(56,189,248,0.09), transparent 45%), linear-gradient(145deg,#181c24,#101217)",
-        }}
+        className="relative flex min-h-[132px] items-center justify-center overflow-hidden rounded-xl border border-zinc-800"
+        style={BACKDROP_STYLE[backdrop]}
       >
         {value === "none" ? (
-          <span className="text-xs text-zinc-500">Floating overlay is Off</span>
+          <span className={`text-xs ${emptyTextCls}`}>
+            Floating overlay is Off
+          </span>
         ) : (
-          <div className="pointer-events-none flex items-center justify-center p-4">
+          <div className="pointer-events-none flex items-center justify-center p-6">
             <OverlayRenderer
               style={value}
               mode="recording"
@@ -81,19 +124,28 @@ export default function OverlayPicker({
           <button
             type="button"
             onClick={() => void onSelect("none")}
-            className={`flex h-[126px] flex-col items-center justify-center gap-1 rounded-xl border text-xs transition ${
+            className={`flex h-[134px] flex-col items-center justify-center gap-1 rounded-xl border text-xs transition ${
               value === "none"
                 ? "border-sky-400 bg-sky-500/10 text-sky-200"
                 : "border-zinc-800 bg-[#0d0f14] text-zinc-400 hover:border-zinc-600"
             }`}
           >
             <span className="font-semibold">Off</span>
-            <span className="text-[11px] text-zinc-500">No floating overlay</span>
+            <span className="text-[11px] text-zinc-500">
+              No floating overlay
+            </span>
           </button>
 
           {OVERLAY_CATALOG.map((item) => {
             const active = value === item.id;
-            const scale = item.width > 300 ? 0.72 : item.height > 150 ? 0.56 : 0.85;
+            const scale =
+              item.width > 340
+                ? 0.68
+                : item.height > 180
+                  ? 0.45
+                  : item.height > 145
+                    ? 0.68
+                    : 0.78;
             return (
               <button
                 key={item.id}
@@ -106,11 +158,8 @@ export default function OverlayPicker({
                 }`}
               >
                 <div
-                  className="relative flex h-[98px] w-full items-center justify-center overflow-hidden"
-                  style={{
-                    background:
-                      "radial-gradient(circle at 22% 18%, rgba(56,189,248,0.09), transparent 45%), linear-gradient(145deg,#1b1f27,#11141a)",
-                  }}
+                  className="relative flex h-[106px] w-full items-center justify-center overflow-hidden"
+                  style={BACKDROP_STYLE[backdrop]}
                 >
                   <div
                     className="pointer-events-none flex items-center justify-center"
@@ -131,7 +180,9 @@ export default function OverlayPicker({
                 </div>
                 <div className="flex items-center justify-between bg-[#101217] px-2.5 py-1.5 text-[11px]">
                   <span className="font-medium text-zinc-200">
-                    <span className="mr-1.5 font-mono text-zinc-500">{item.num}</span>
+                    <span className="mr-1.5 font-mono text-zinc-500">
+                      {item.num}
+                    </span>
                     {item.name}
                   </span>
                   {item.hasLiveText && (

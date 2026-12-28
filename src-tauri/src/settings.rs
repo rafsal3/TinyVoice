@@ -61,26 +61,30 @@ impl Default for OverlayStyle {
 }
 
 impl OverlayStyle {
+    pub fn is_top_edge(self) -> bool {
+        self == Self::TopEdgeRibbon
+    }
+
     pub fn dimensions(self) -> (f64, f64) {
         match self {
             Self::None => (1.0, 1.0),
-            Self::MonoTitaniumPill | Self::FrostedGlassPill | Self::PorcelainLight => (248.0, 68.0),
-            Self::LiveBarsCapsule => (240.0, 68.0),
-            Self::TitaniumOrb => (112.0, 112.0),
-            Self::RadarRipple => (120.0, 132.0),
-            Self::MicroCornerChip => (168.0, 54.0),
-            Self::ProgressRingDial => (108.0, 108.0),
-            Self::DynamicIsland | Self::DualToneSplitPill => (254.0, 68.0),
-            Self::IslandLiveText => (380.0, 86.0),
-            Self::TopEdgeRibbon => (410.0, 56.0),
-            Self::FloatingDockBar => (320.0, 72.0),
-            Self::LiveSubtitleCard => (380.0, 116.0),
-            Self::GlassSpeechBubble => (368.0, 122.0),
-            Self::SplitActionCard => (376.0, 114.0),
-            Self::TerminalBox => (376.0, 100.0),
-            Self::BraunHardware => (256.0, 70.0),
-            Self::AuroraGlowBar => (288.0, 72.0),
-            Self::VerticalSideRail => (82.0, 214.0),
+            Self::MonoTitaniumPill | Self::PorcelainLight | Self::DualToneSplitPill => (268.0, 96.0),
+            Self::FrostedGlassPill | Self::DynamicIsland => (272.0, 96.0),
+            Self::LiveBarsCapsule => (272.0, 98.0),
+            Self::TitaniumOrb => (140.0, 140.0),
+            Self::RadarRipple => (136.0, 156.0),
+            Self::MicroCornerChip => (196.0, 84.0),
+            Self::ProgressRingDial => (128.0, 128.0),
+            Self::IslandLiveText => (400.0, 108.0),
+            Self::TopEdgeRibbon => (430.0, 96.0),
+            Self::FloatingDockBar => (332.0, 98.0),
+            Self::LiveSubtitleCard => (400.0, 136.0),
+            Self::GlassSpeechBubble => (388.0, 156.0),
+            Self::SplitActionCard => (396.0, 140.0),
+            Self::TerminalBox => (396.0, 124.0),
+            Self::BraunHardware => (268.0, 98.0),
+            Self::AuroraGlowBar => (308.0, 102.0),
+            Self::VerticalSideRail => (108.0, 228.0),
         }
     }
 }
@@ -95,6 +99,12 @@ pub struct AppSettings {
     pub history_enabled: bool,
     pub paste_method: PasteMethod,
     pub restore_clipboard: bool,
+    pub sound_effects: bool,
+    pub live_typing: bool,
+    pub show_overlay_text: bool,
+    pub mixed_languages: bool,
+    pub secondary_pack_id: Option<String>,
+    pub secondary_language: Option<String>,
     pub overlay_style: OverlayStyle,
     pub overlay_x: Option<i32>,
     pub overlay_y: Option<i32>,
@@ -114,7 +124,13 @@ impl Default for AppSettings {
             min_lid_confidence: 0.60,
             history_enabled: false,
             paste_method: PasteMethod::default(),
-            restore_clipboard: true,
+            restore_clipboard: false,
+            sound_effects: true,
+            live_typing: false,
+            show_overlay_text: true,
+            mixed_languages: false,
+            secondary_pack_id: None,
+            secondary_language: None,
             overlay_style: OverlayStyle::MonoTitaniumPill,
             overlay_x: None,
             overlay_y: None,

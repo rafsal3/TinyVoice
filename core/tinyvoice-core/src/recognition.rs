@@ -1,12 +1,15 @@
 //! Single-language TinyASR v10 decoding and transcript reconciliation.
 use crate::catalog::Catalog;
+use crate::ipc::LanguageModelSpec;
+use crate::mixed::{self, MIN_FINAL_VOICED_SAMPLES, SegmentEvent, VadSegmenter};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::error::Error;
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use tinyasr::{Event, Models, Options, Session, Transcription, Word};
+use tinyasr::{Event, Models, Options, Session, Transcription, Vad, Word};
 
 pub const SAMPLE_RATE: usize = 16_000;
 pub const LIVE_MAX_SAMPLES: usize = 600 * SAMPLE_RATE;
@@ -94,7 +97,7 @@ impl TranscriptState {
     }
 }
 
-fn append_words(out: &mut String, words: &[Word], has_prefix: bool) {
+pub(crate) fn append_words(out: &mut String, words: &[Word], has_prefix: bool) {
     for word in words {
         if (has_prefix || !out.is_empty()) && !word.join {
             out.push(' ');
@@ -257,6 +260,216 @@ where
         on_progress(1.0);
     }
     Ok(transcript)
+}
+
+/// Model path bundle for one candidate language in mixed-language file transcription.
+#[derive(Debug, Clone)]
+pub struct MixedModelRef<'a> {
+    pub model_path: &'a Path,
+    pub vad_path: &'a Path,
+    pub lang: &'a str,
+}
+
+/// Mixed-language chunked full-context file decoding with monotonic `[0.0, 1.0]` progress updates.
+///
+/// Deduplicates models by `(model_path, vad_path)` so selecting two languages from the same pack
+/// loads that `.tzf` file only once. Falls back directly to `decode_file_with_progress` when only
+/// one unique language is provided.
+pub fn decode_file_mixed_with_progress<I, F>(
+    specs: &[MixedModelRef<'_>],
+    lid_path: &Path,
+    chunks: I,
+    total_samples: usize,
+    cancel: Option<&AtomicBool>,
+    mut on_progress: F,
+) -> Result<String, DecodeError>
+where
+    I: IntoIterator<Item = Vec<f32>>,
+    F: FnMut(f32),
+{
+    let unique = mixed::dedup_by_lang(specs.to_vec(), |spec| spec.lang);
+    let Some(primary) = unique.first() else {
+        return Err(DecodeError::Unavailable(
+            "at least one language model is required".into(),
+        ));
+    };
+    if unique.len() == 1 {
+        return decode_file_with_progress(
+            primary.model_path,
+            primary.vad_path,
+            primary.lang,
+            chunks,
+            total_samples,
+            cancel,
+            on_progress,
+        );
+    }
+    if is_canceled(cancel) {
+        return Err(DecodeError::Canceled);
+    }
+
+    let mut models_cache: Vec<Models> = Vec::new();
+    let mut path_index: HashMap<(PathBuf, PathBuf), usize> = HashMap::new();
+    let mut candidate_model_idx: Vec<usize> = Vec::with_capacity(unique.len());
+    let mut candidate_langs: Vec<String> = Vec::with_capacity(unique.len());
+    for spec in &unique {
+        if is_canceled(cancel) {
+            return Err(DecodeError::Canceled);
+        }
+        let key = (spec.model_path.to_path_buf(), spec.vad_path.to_path_buf());
+        let idx = if let Some(&existing) = path_index.get(&key) {
+            existing
+        } else {
+            let mut loaded =
+                Models::load_file(spec.model_path, spec.vad_path).map_err(|e| DecodeError::Engine(e.into()))?;
+            loaded.set_threads(4);
+            let idx = models_cache.len();
+            models_cache.push(loaded);
+            path_index.insert(key, idx);
+            idx
+        };
+        candidate_model_idx.push(idx);
+        candidate_langs.push(spec.lang.to_owned());
+    }
+    if is_canceled(cancel) {
+        return Err(DecodeError::Canceled);
+    }
+
+    let mut lid =
+        tinyasr::lid::Model::from_file(lid_path).map_err(|e| DecodeError::Engine(e.into()))?;
+    lid.set_threads(4);
+    let vad_bytes =
+        std::fs::read(primary.vad_path).map_err(|e| DecodeError::Engine(e.to_string()))?;
+    let vad = Vad::from_onnx(&vad_bytes).map_err(|e| DecodeError::Engine(e.into()))?;
+    let candidate_codes: Vec<&str> = candidate_langs.iter().map(String::as_str).collect();
+
+    let mut segmenter = VadSegmenter::new();
+    let mut transcript = String::new();
+    let mut sticky_idx = 0usize;
+    let mut pushed_samples = 0usize;
+    let mut last_progress = 0.0f32;
+    let mut report = |samples: usize, finish: bool| {
+        let value = if finish {
+            1.0
+        } else if total_samples > 0 {
+            (samples as f32 / total_samples as f32).clamp(last_progress, 0.99)
+        } else {
+            last_progress
+        };
+        if value > last_progress {
+            last_progress = value;
+            on_progress(last_progress);
+        }
+    };
+
+    let mut handle_segment = |seg: mixed::AudioSegment| -> Result<(), DecodeError> {
+        if seg.voiced_samples < MIN_FINAL_VOICED_SAMPLES {
+            return Ok(());
+        }
+        if is_canceled(cancel) {
+            return Err(DecodeError::Canceled);
+        }
+        let scores = mixed::score_candidates(&lid, &seg.voiced_pcm, &candidate_codes);
+        let decision = mixed::choose_candidate(&scores, sticky_idx, seg.voiced_samples, false);
+        if is_canceled(cancel) {
+            return Err(DecodeError::Canceled);
+        }
+        let model = &models_cache[candidate_model_idx[decision.index]];
+        let lang = candidate_codes[decision.index];
+        let text = mixed::decode_segment_full(
+            model,
+            lang,
+            &seg.pcm,
+            tinyasr::DEFAULT_BEAM,
+            || is_canceled(cancel),
+        )?;
+        if decision.confident {
+            sticky_idx = decision.index;
+        }
+        mixed::join_segments(&mut transcript, &text);
+        Ok(())
+    };
+
+    for chunk in chunks {
+        if is_canceled(cancel) {
+            return Err(DecodeError::Canceled);
+        }
+        check_chunk(&chunk)?;
+        pushed_samples = pushed_samples
+            .checked_add(chunk.len())
+            .ok_or(DecodeError::TooLong)?;
+        for event in segmenter.push(&vad, &chunk) {
+            if let SegmentEvent::Sealed(seg) = event {
+                handle_segment(seg)?;
+            }
+        }
+        report(pushed_samples, false);
+    }
+    if is_canceled(cancel) {
+        return Err(DecodeError::Canceled);
+    }
+    if let Some(seg) = segmenter.finish() {
+        handle_segment(seg)?;
+    }
+    report(pushed_samples, true);
+    Ok(transcript)
+}
+
+/// Verified-catalog wrapper for mixed-language file transcription.
+/// Falls back cleanly to single-language `decode_file_with_progress` when `extra_models` is empty
+/// (or deduplicates down to a single language), so `tiny-lid` is only required when mixing 2+ languages.
+#[allow(clippy::too_many_arguments)]
+pub fn decode_file_mixed_installed_with_progress<I, F>(
+    catalog: &Catalog,
+    directory: &Path,
+    primary_pack_id: &str,
+    primary_lang: &str,
+    extra_models: &[LanguageModelSpec],
+    chunks: I,
+    total_samples: usize,
+    cancel: Option<&AtomicBool>,
+    on_progress: F,
+) -> Result<String, DecodeError>
+where
+    I: IntoIterator<Item = Vec<f32>>,
+    F: FnMut(f32),
+{
+    let mut resolved: Vec<(PathBuf, PathBuf, String)> = Vec::with_capacity(1 + extra_models.len());
+    let (primary_model, primary_vad) = catalog
+        .verified_language_paths(primary_pack_id, primary_lang, directory)
+        .map_err(DecodeError::Unavailable)?;
+    resolved.push((primary_model, primary_vad, primary_lang.to_owned()));
+    for extra in extra_models {
+        let (model, vad) = catalog
+            .verified_language_paths(&extra.pack_id, &extra.lang, directory)
+            .map_err(DecodeError::Unavailable)?;
+        resolved.push((model, vad, extra.lang.clone()));
+    }
+    let unique = mixed::dedup_by_lang(resolved, |item| &item.2);
+    if unique.len() == 1 {
+        let (model, vad, lang) = &unique[0];
+        return decode_file_with_progress(
+            model,
+            vad,
+            lang,
+            chunks,
+            total_samples,
+            cancel,
+            on_progress,
+        );
+    }
+    let lid_path = catalog
+        .verified_asset_path("tiny-lid", directory)
+        .map_err(DecodeError::Unavailable)?;
+    let refs: Vec<MixedModelRef<'_>> = unique
+        .iter()
+        .map(|(model, vad, lang)| MixedModelRef {
+            model_path: model.as_path(),
+            vad_path: vad.as_path(),
+            lang: lang.as_str(),
+        })
+        .collect();
+    decode_file_mixed_with_progress(&refs, &lid_path, chunks, total_samples, cancel, on_progress)
 }
 
 /// Detect one language among installed candidates before constructing a v10 recognizer session.

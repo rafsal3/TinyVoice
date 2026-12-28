@@ -1,7 +1,8 @@
+use crate::live_typer::LiveTyper;
 use crate::settings::{self, AppSettings};
 use serde::Serialize;
 use std::collections::HashMap;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tinyvoice_core::catalog::Catalog;
@@ -50,6 +51,7 @@ pub struct ActiveDictation {
     pub language: String,
     pub cancel_requested: bool,
     pub audio_stop: Arc<AtomicBool>,
+    pub live_typer_gen: Option<u64>,
 }
 
 pub struct AppState {
@@ -58,6 +60,9 @@ pub struct AppState {
     pub worker: Arc<ProcessWorker>,
     pub phase: Mutex<SessionPhase>,
     pub active: Mutex<Option<ActiveDictation>>,
+    pub live_typer: Mutex<LiveTyper>,
+    pub pill_generation: AtomicU64,
+    pub overlay_size: Mutex<(f64, f64)>,
     pub download_cancels: Mutex<HashMap<String, Arc<AtomicBool>>>,
     pub file_cancel: Mutex<Option<Arc<AtomicBool>>>,
     pub shortcut_error: Mutex<Option<String>>,
@@ -97,12 +102,16 @@ impl AppState {
         };
         let worker = Arc::new(ProcessWorker::new(worker_cfg));
 
+        let initial_overlay_size = settings.overlay_style.dimensions();
         Ok(Self {
             catalog,
             settings: Mutex::new(settings),
             worker,
             phase: Mutex::new(SessionPhase::Idle),
             active: Mutex::new(None),
+            live_typer: Mutex::new(LiveTyper::new()),
+            pill_generation: AtomicU64::new(0),
+            overlay_size: Mutex::new(initial_overlay_size),
             download_cancels: Mutex::new(HashMap::new()),
             file_cancel: Mutex::new(None),
             shortcut_error: Mutex::new(None),

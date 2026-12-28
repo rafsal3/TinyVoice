@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   Check,
   Copy,
   Cpu,
   Download,
+  ExternalLink,
   FileAudio,
   FolderOpen,
   History,
@@ -72,6 +75,7 @@ export default function App() {
   const [filePath, setFilePath] = useState<string | null>(null);
   const [fileProgress, setFileProgress] = useState<FileProgress | null>(null);
   const [recSeconds, setRecSeconds] = useState(0);
+  const [appVersion, setAppVersion] = useState("0.1.5");
 
   const refreshAll = useCallback(async () => {
     const [st, cfg, cat, devs, tools, hist] = await Promise.all([
@@ -98,6 +102,9 @@ export default function App() {
 
   useEffect(() => {
     void refreshAll();
+    void getVersion()
+      .then((v) => setAppVersion(v))
+      .catch(() => {});
     const unlisteners: Array<() => void> = [];
 
     const setup = async () => {
@@ -309,6 +316,38 @@ export default function App() {
   const activePack = installedPacks.find(
     (p) => p.id === settings?.activePackId,
   );
+  const secondaryPack = installedPacks.find(
+    (p) => p.id === settings?.secondaryPackId,
+  );
+  const hasMlEnPair = useMemo(() => {
+    const hasMl = installedPacks.some(
+      (p) => p.id === "ta-te-kn-ml" && p.languages.includes("ml"),
+    );
+    const hasEn = installedPacks.some(
+      (p) => p.id === "en-ru-uk" && p.languages.includes("en"),
+    );
+    return hasMl && hasEn;
+  }, [installedPacks]);
+  const isMlEnMixed = Boolean(
+    settings?.mixedLanguages &&
+      ((settings.language === "ml" && settings.secondaryLanguage === "en") ||
+        (settings.language === "en" && settings.secondaryLanguage === "ml")),
+  );
+  const toggleMlEnMix = () => {
+    if (!settings) return;
+    if (isMlEnMixed) {
+      void saveSettings({ mixedLanguages: false });
+      return;
+    }
+    const primaryIsMl = settings.activePackId === "ta-te-kn-ml";
+    void saveSettings({
+      mixedLanguages: true,
+      activePackId: primaryIsMl ? "ta-te-kn-ml" : "en-ru-uk",
+      language: primaryIsMl ? "ml" : "en",
+      secondaryPackId: primaryIsMl ? "en-ru-uk" : "ta-te-kn-ml",
+      secondaryLanguage: primaryIsMl ? "en" : "ml",
+    });
+  };
   const phase = status?.phase ?? "idle";
   const isBusy = phase !== "idle";
 
@@ -457,8 +496,61 @@ export default function App() {
                       ),
                     )}
                   </select>
+                  {hasMlEnPair && (
+                    <button
+                      type="button"
+                      onClick={toggleMlEnMix}
+                      title="Auto-switch between Malayalam and English in a single session"
+                      className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                        isMlEnMixed
+                          ? "border-sky-400/60 bg-sky-500/20 text-sky-200"
+                          : "border-zinc-800 bg-[#131418] text-zinc-300 hover:border-zinc-600 hover:text-white"
+                      }`}
+                    >
+                      {isMlEnMixed ? "ML + EN on" : "Mix ML + EN"}
+                    </button>
+                  )}
                 </div>
               </div>
+
+              {settings?.mixedLanguages && !status?.lidInstalled && (
+                <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
+                  Mixed-language mode needs <strong>tiny-lid</strong>. Install it
+                  in{" "}
+                  <button
+                    onClick={() => setTab("models")}
+                    className="underline hover:text-white"
+                  >
+                    Models
+                  </button>{" "}
+                  or TinyVoice will stay on{" "}
+                  <strong>{settings.language}</strong>.
+                </div>
+              )}
+
+              {settings?.mixedLanguages &&
+                status?.lidInstalled &&
+                settings.secondaryPackId &&
+                settings.secondaryLanguage && (
+                  <div className="flex items-center justify-between rounded-xl border border-sky-500/25 bg-sky-500/10 px-3.5 py-2 text-xs text-sky-200">
+                    <span>
+                      Auto-mixing{" "}
+                      <strong className="uppercase">{settings.language}</strong>{" "}
+                      +{" "}
+                      <strong className="uppercase">
+                        {settings.secondaryLanguage}
+                      </strong>{" "}
+                      on pauses — no pack switching needed.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void saveSettings({ mixedLanguages: false })}
+                      className="rounded border border-sky-400/40 px-2 py-0.5 text-[11px] hover:bg-sky-500/20"
+                    >
+                      Single language
+                    </button>
+                  </div>
+                )}
 
               {!status?.vadInstalled || installedPacks.length === 0 ? (
                 <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs text-amber-200">
@@ -1003,6 +1095,163 @@ export default function App() {
 
                 <label className="flex items-center justify-between gap-4 border-t border-zinc-800/70 pt-3">
                   <div>
+                    <div className="font-medium">Sound effects</div>
+                    <div className="text-xs text-zinc-500">
+                      Soft start, stop, and cancel chimes
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settings.soundEffects}
+                    onChange={(e) =>
+                      void saveSettings({ soundEffects: e.target.checked })
+                    }
+                  />
+                </label>
+
+                <label className="flex items-center justify-between gap-4 border-t border-zinc-800/70 pt-3">
+                  <div>
+                    <div className="font-medium">
+                      Show live text in overlay
+                    </div>
+                    <div className="text-xs text-zinc-500">
+                      Display the full live transcript in the floating overlay
+                      (expands compact styles with a text chip)
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settings.showOverlayText}
+                    onChange={(e) =>
+                      void saveSettings({ showOverlayText: e.target.checked })
+                    }
+                  />
+                </label>
+
+                <label className="flex items-center justify-between gap-4 border-t border-zinc-800/70 pt-3">
+                  <div>
+                    <div className="flex items-center gap-2 font-medium">
+                      Live typing in input field
+                      <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-amber-300">
+                        Experimental
+                      </span>
+                    </div>
+                    <div className="text-xs text-zinc-500">
+                      Streams text into the focused field while speaking. Stay
+                      in the same field; some apps handle Malayalam/Unicode
+                      better with paste-on-stop.
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settings.liveTyping}
+                    onChange={(e) =>
+                      void saveSettings({ liveTyping: e.target.checked })
+                    }
+                  />
+                </label>
+
+                <div className="flex flex-col gap-2.5 border-t border-zinc-800/70 pt-3">
+                  <div className="flex items-center justify-between gap-4">
+                    <div>
+                      <div className="font-medium">
+                        Mixed languages (no pack switching)
+                      </div>
+                      <div className="text-xs text-zinc-500">
+                        Auto-switch between your primary language and a second
+                        installed pack on natural pauses (requires{" "}
+                        <code>tiny-lid</code>)
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {hasMlEnPair && !isMlEnMixed && (
+                        <button
+                          type="button"
+                          onClick={toggleMlEnMix}
+                          className="rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-xs font-medium text-sky-200 hover:bg-sky-500/25"
+                        >
+                          Enable ML + EN
+                        </button>
+                      )}
+                      <input
+                        type="checkbox"
+                        checked={settings.mixedLanguages}
+                        onChange={(e) => {
+                          const enabled = e.target.checked;
+                          if (enabled && !settings.secondaryPackId) {
+                            const fallback = installedPacks.find(
+                              (p) => p.id !== settings.activePackId,
+                            );
+                            void saveSettings({
+                              mixedLanguages: true,
+                              secondaryPackId: fallback?.id ?? null,
+                              secondaryLanguage:
+                                fallback?.languages[0] ?? null,
+                            });
+                          } else {
+                            void saveSettings({ mixedLanguages: enabled });
+                          }
+                        }}
+                      />
+                    </div>
+                  </div>
+                  {settings.mixedLanguages && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs text-zinc-400">
+                        Second pack:
+                      </span>
+                      <select
+                        value={settings.secondaryPackId ?? ""}
+                        onChange={(e) => {
+                          const pack = installedPacks.find(
+                            (p) => p.id === e.target.value,
+                          );
+                          void saveSettings({
+                            secondaryPackId: e.target.value || null,
+                            secondaryLanguage:
+                              pack?.languages[0] ?? null,
+                          });
+                        }}
+                        className="rounded-lg border border-zinc-700 bg-[#0b0c0e] px-2.5 py-1.5 text-xs text-zinc-100"
+                      >
+                        <option value="">Select pack…</option>
+                        {installedPacks.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.displayName}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        value={settings.secondaryLanguage ?? ""}
+                        onChange={(e) =>
+                          void saveSettings({
+                            secondaryLanguage: e.target.value || null,
+                          })
+                        }
+                        className="rounded-lg border border-zinc-700 bg-[#0b0c0e] px-2.5 py-1.5 text-xs text-zinc-100"
+                      >
+                        {(
+                          secondaryPack?.languages ??
+                          (settings.secondaryLanguage
+                            ? [settings.secondaryLanguage]
+                            : [])
+                        ).map((l) => (
+                          <option key={l} value={l}>
+                            {l}
+                          </option>
+                        ))}
+                      </select>
+                      {!status?.lidInstalled && (
+                        <span className="text-xs text-amber-300">
+                          Install tiny-lid in Models to enable auto-mixing.
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <label className="flex items-center justify-between gap-4 border-t border-zinc-800/70 pt-3">
+                  <div>
                     <div className="font-medium">Microphone</div>
                     <div className="text-xs text-zinc-500">
                       Capture input device (16/44.1/48 kHz)
@@ -1144,7 +1393,7 @@ export default function App() {
                 <TinyVoiceMark width={48} height={48} />
                 <div>
                   <h1 className="text-xl font-semibold tracking-tight">
-                    TinyVoice 0.1.4
+                    TinyVoice {appVersion}
                   </h1>
                   <p className="text-xs text-zinc-400">
                     dev.shadCT.tinyvoice · CPU-only · Offline-first
@@ -1166,6 +1415,31 @@ export default function App() {
                 engine powered by TinyASR v10 (GPL-3.0-or-later) with Silero VAD
                 (MIT). Full license and third-party attributions are in{" "}
                 <code>LICENSE</code> and <code>NOTICE.md</code>.
+              </div>
+              <div className="rounded-xl border border-zinc-800 bg-[#111216] p-4 text-xs text-zinc-300">
+                <div className="mb-1 font-medium text-zinc-100">Creator</div>
+                <p className="mb-3 text-zinc-400">
+                  Built by <strong className="text-zinc-200">Shad C T</strong>.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void openUrl("https://github.com/shad-ct/")}
+                    className="flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-100 hover:bg-zinc-800"
+                  >
+                    GitHub <ExternalLink className="h-3.5 w-3.5 text-zinc-400" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void openUrl("https://in.linkedin.com/in/shad-c-t")
+                    }
+                    className="flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-100 hover:bg-zinc-800"
+                  >
+                    LinkedIn{" "}
+                    <ExternalLink className="h-3.5 w-3.5 text-zinc-400" />
+                  </button>
+                </div>
               </div>
             </div>
           )}

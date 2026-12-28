@@ -1,42 +1,76 @@
+<div align="center">
+
+<img src="assets/icons/png/tinyvoice-128.png" alt="TinyVoice logo" width="96" height="96" />
+
 # TinyVoice
 
-Private, offline, cross-platform voice dictation powered exclusively by **TinyASR v10** (CPU-only).
+**Private, offline, CPU-only voice dictation powered by TinyASR v10.**
+
+![TinyVoice Demo](screenshots/tinyvoice-promo.gif)
+
+<sub>Full HD promo video with audio: <a href="screenshots/tinyvoice-promo.mp4">screenshots/tinyvoice-promo.mp4</a></sub>
+
+</div>
+
+---
+
+## Features
+
+- **100% offline & private**: CPU-only TinyASR v10 running inside an isolated worker process. No cloud API, no account, no telemetry. History is off by default.
+- **0 KiB model RAM when idle**: The worker process exits automatically after your configured idle timeout so the OS reclaims 100% of model memory.
+- **Tiny ~30–38 MiB language packs**: 38 pinned packs (75+ languages & script variants) downloaded straight from Hugging Face with SHA-256 verification, safe resume, and local import.
+- **Use multiple languages at once**: Mix languages inside a single dictation session (e.g., **Malayalam + English**) with automatic pause-based switching via Silero VAD + `tinylid` — zero manual pack switching.
+- **20 floating overlay themes**: True Wayland `wlr-layer-shell` overlay (always-on-top, non-focus-stealing, click-through shadow padding) with crisp elevation on light and dark backgrounds, plus wrapped, auto-scrolling full live text.
+- **Reliable paste + optional live typing**: Serialized clipboard handling with readback verification so your latest dictation is always copied and pasted, plus opt-in Unicode live typing directly inside the focused input field (`NotifyKeyboardKeysym` on Wayland portal, `enigo`/`wtype`/`dotool`).
+- **Subtle sound cues**: Synthesized start, stop, and cancel chimes with zero external audio assets.
+- **Global shortcuts that actually work**: Automatic KDE Plasma Wayland `kglobalaccel` registration (`Meta`/`Super` combos included), plus configurable fallback launchers.
 
 ---
 
 ## Screenshots
 
-![Dictate](screenshots/Dictate.png)
-![Models](screenshots/Models.png)
-![Settings 1](screenshots/Settings1.png)
-![Settings 2](screenshots/Settings2.png)
-![Privacy](screenshots/privacy.png)
+### App Tour
+
+| Dictate | Models (`~30–38 MiB` packs) |
+| :---: | :---: |
+| ![Dictate](screenshots/Dictate.png) | ![Models](screenshots/Models.png) |
+
+| Settings (Shortcut, Overlay & Paste) | Privacy & Creator |
+| :---: | :---: |
+| ![Settings Overview](screenshots/settings-overview.png) | ![Privacy](screenshots/privacy.png) |
+
+### 20 Floating Overlays (Light & Dark)
+
+Clean shadows and generous transparent padding across all 20 themes — including smoky `frosted_glass_pill`, `porcelain_light`, and wrapped Malayalam + English live-text cards.
+
+| Light Background (`#FFFFFF`) | Dark Background (`#0F1115`) |
+| :---: | :---: |
+| ![20 Overlays on Light Background](screenshots/overlays-light.png) | ![20 Overlays on Dark Background](screenshots/overlays-dark.png) |
 
 ---
 
 ## Platforms
 
-- **Linux desktop** (`src/`, `src-tauri/`): Tauri v2 + React; `.deb` package (~6.2 MiB), 20 floating overlays, Wayland/KDE shortcuts.
-- **Android** (`android/`, `core/tinyvoice-jni/`): Kotlin IME, `minSdk 29`, direct-buffer capture, insert‑only on stop, 30 s idle unload.
-- **Windows** (`src/`, `src-tauri/`): MSI/NSIS config ready; physical QA pending.
+- **Linux desktop** (`src/`, `src-tauri/`): Tauri v2 + React; `.deb` package (~6 MiB), 20 floating overlays, Wayland/KDE global shortcuts, optional runtime `libgtk-layer-shell0` (`recommends`) for true floating overlays.
+- **Android** (`android/`, `core/tinyvoice-jni/`): Kotlin IME, `minSdk 29`, direct-buffer capture, insert-only on stop, 30 s idle unload.
+- **Windows** (`src/`, `src-tauri/`): MSI/NSIS packaging config ready; physical QA pending.
 
 ---
 
-## Installation
+## How to Install
 
 ### Linux
 
 ```bash
-# Install release .deb
-sudo apt install ./tinyvoice_*.deb
+# Install a release .deb
+# (Recommended on Wayland: libgtk-layer-shell0 enables always-on-top, non-focus-stealing overlays)
+sudo apt install ./TinyVoice_0.1.5_amd64.deb
 
 # Or build from source
 pnpm install
 pnpm run tauri build --bundles deb
-# Output: src-tauri/target/release/bundle/deb/tinyvoice_*.deb
+# Output: src-tauri/target/release/bundle/deb/TinyVoice_0.1.5_amd64.deb
 ```
-
-Default KDE shortcut: `Super+O`. Verify **Active globally** in Settings after first run.
 
 ### Android
 
@@ -44,39 +78,68 @@ Default KDE shortcut: `Super+O`. Verify **Active globally** in Settings after fi
 bash scripts/build-android.sh
 ```
 
-Install the debug APK, enable TinyVoice in Android keyboard settings, and select it as the input method.
+Install the generated APK, enable TinyVoice in Android keyboard settings, and select it as your input method.
 
 ### Windows
 
-MSI/NSIS packaging config is ready; build and test on a Windows machine.
+MSI/NSIS packaging config is ready in `src-tauri/tauri.windows.conf.json`; build and test on a Windows host with `pnpm run tauri build`.
 
 ---
 
-## Contributing
+## How to Use
 
-1. Fork the repo and create a branch (`git checkout -b feature/foo`).
-2. Make your changes; run `pnpm run build && cargo test --manifest-path core/tinyvoice-core/Cargo.toml --offline`.
-3. Commit (`git commit -m "Add foo"`), push, and open a PR.
-4. Follow the existing code style (Rustfmt, Tailwind). Add/update tests as needed.
-5. Update `scripts/generate-tinyasr-catalog.py --check` if model packs change.
-
-See `NOTICE.md` and `LICENSE` for licensing and attribution.
+1. **Install models**: Open **Models** and download `silero-vad` plus at least one `~30–38 MiB` language pack (e.g., `en-ru-uk`, `ta-te-kn-ml`). Add `tiny-lid` (`~3.7 MiB`) for multi-language mixing or file language detection.
+2. **Check your shortcut**: Open **Settings → Global shortcut** (default `Super+O` on KDE Plasma, customizable with `Super`/`Meta` combos). Confirm **Active globally** is green.
+3. **Enable auto-paste (Wayland)**: Under **Settings → Paste method**, click **Enable Auto-Paste** once to approve the desktop RemoteDesktop keyboard portal. Leave **Restore clipboard** off if you want the latest dictation to stay copied for manual `Ctrl+V`.
+4. **Mix multiple languages at once**: Install two packs (e.g., `en-ru-uk` and `ta-te-kn-ml`) plus `tiny-lid`, then click **Enable ML + EN** (or pick any primary + secondary pack in Settings). Dictate naturally across both languages in one session.
+5. **Dictate anywhere**: Focus any text field, press your global shortcut (start chime plays), speak while watching live text in the floating overlay, and press the shortcut again (stop chime plays) to insert your finished transcript.
+6. **Optional live typing**: Turn on **Settings → Live typing in input field (Experimental)** to stream characters live into the focused field instead of waiting for stop.
 
 ---
 
-## Common commands
+## How to Contribute
+
+1. Fork the repository and create a feature branch:
+   ```bash
+   git checkout -b feature/my-change
+   ```
+2. Make your changes following existing conventions (Rustfmt, Tailwind, TypeScript).
+3. Verify frontend, core, and desktop builds/tests:
+   ```bash
+   pnpm run build
+   cargo test --manifest-path core/tinyvoice-core/Cargo.toml --offline
+   cargo test --manifest-path src-tauri/Cargo.toml --lib --offline
+   python3 scripts/generate-tinyasr-catalog.py --check
+   ```
+4. Commit with a clear message, push to your fork, and open a pull request.
+
+See [NOTICE.md](NOTICE.md) and [LICENSE](LICENSE) for attribution and licensing details.
+
+---
+
+## Common Commands
 
 ```bash
-pnpm install
-pnpm tauri build --bundles deb      # Build Linux .deb
+pnpm install                                                          # Install JS dependencies
+pnpm tauri build --bundles deb                                        # Build Linux .deb
 cargo test --manifest-path core/tinyvoice-core/Cargo.toml --offline   # Core tests
-python3 scripts/generate-tinyasr-catalog.py --check   # Catalog verification
-python3 scripts/generate-icons.py   # Regenerate icons
-bash scripts/build-android.sh   # Android APK
+cargo test --manifest-path src-tauri/Cargo.toml --lib --offline       # Desktop tests
+python3 scripts/generate-tinyasr-catalog.py --check                   # Verify model catalog
+python3 scripts/generate-icons.py                                     # Regenerate app icons
+bash scripts/build-android.sh                                         # Build Android APK
 ```
+
+---
+
+## Creator
+
+Created by **Shad C T**
+
+- GitHub: [github.com/shad-ct](https://github.com/shad-ct/)
+- LinkedIn: [in.linkedin.com/in/shad-c-t](https://in.linkedin.com/in/shad-c-t)
 
 ---
 
 ## License
 
-Combined distribution license: **GPL-3.0-or-later**. See `LICENSE`, `NOTICE.md`, and `vendor/tinyasr/LICENSE`.
+Combined distribution license: **GPL-3.0-or-later**. See [LICENSE](LICENSE), [NOTICE.md](NOTICE.md), and [vendor/tinyasr/LICENSE](vendor/tinyasr/LICENSE).

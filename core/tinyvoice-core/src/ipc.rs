@@ -12,6 +12,12 @@ pub const MAX_AUDIO_FRAME_BYTES: usize = AUDIO_HEADER_BYTES + recognition::SAMPL
 const TAG_CONTROL: u8 = 0x01;
 const TAG_AUDIO: u8 = 0x02;
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct LanguageModelSpec {
+    pub pack_id: String,
+    pub lang: String,
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum WorkerRequest {
@@ -26,6 +32,8 @@ pub enum WorkerRequest {
         models_dir: PathBuf,
         pack_id: String,
         lang: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        extra_models: Vec<LanguageModelSpec>,
     },
     Stop {
         generation: u64,
@@ -226,6 +234,7 @@ mod tests {
                 models_dir: PathBuf::from("/models"),
                 pack_id: "en-ru-uk".into(),
                 lang: "en".into(),
+                extra_models: Vec::new(),
             },
         )
         .unwrap();
@@ -234,8 +243,57 @@ mod tests {
         let Frame::Control(bytes) = read_frame(&mut cursor).unwrap().unwrap() else {
             panic!("expected control frame");
         };
+        let json_str = std::str::from_utf8(&bytes).unwrap();
+        assert!(!json_str.contains("extra_models"));
         let req: WorkerRequest = decode_control(&bytes).unwrap();
-        assert!(matches!(req, WorkerRequest::Start { generation: 7, .. }));
+        assert!(matches!(
+            req,
+            WorkerRequest::Start {
+                generation: 7,
+                ref extra_models,
+                ..
+            } if extra_models.is_empty()
+        ));
+        let legacy = br#"{"type":"start","generation":3,"models_dir":"/m","pack_id":"ta-te-kn-ml","lang":"ml"}"#;
+        let legacy_req: WorkerRequest = decode_control(legacy).unwrap();
+        assert!(matches!(
+            legacy_req,
+            WorkerRequest::Start {
+                generation: 3,
+                ref extra_models,
+                ..
+            } if extra_models.is_empty()
+        ));
+        let mut mixed_buf = Vec::new();
+        write_control(
+            &mut mixed_buf,
+            &WorkerRequest::Start {
+                generation: 9,
+                models_dir: PathBuf::from("/models"),
+                pack_id: "ta-te-kn-ml".into(),
+                lang: "ml".into(),
+                extra_models: vec![LanguageModelSpec {
+                    pack_id: "en-ru-uk".into(),
+                    lang: "en".into(),
+                }],
+            },
+        )
+        .unwrap();
+        let Frame::Control(mixed_bytes) = read_frame(&mut Cursor::new(mixed_buf)).unwrap().unwrap()
+        else {
+            panic!("expected control frame");
+        };
+        let mixed_req: WorkerRequest = decode_control(&mixed_bytes).unwrap();
+        assert!(matches!(
+            mixed_req,
+            WorkerRequest::Start {
+                generation: 9,
+                ref extra_models,
+                ..
+            } if extra_models.len() == 1
+                && extra_models[0].pack_id == "en-ru-uk"
+                && extra_models[0].lang == "en"
+        ));
         let Frame::Audio {
             generation,
             sequence,
