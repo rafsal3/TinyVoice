@@ -4,7 +4,6 @@ This is the live work queue. Update it when work starts, finishes, or is blocked
 
 ## Doing now
 
-- [ ] Push the verified v0.1.5 KDE shortcut repair to `shad-ct/TinyVoice` as requested. The GitHub Actions YAML is staged as a `docs/workflows/` template for the owner to install through GitHub's website; the OAuth token lacks `workflow` scope.
 - [ ] Validate the new `dev.shadCT.tinyvoice` package after installation with the owner's approval for changes outside the project. Preserve the currently working older `dev.adeldevs.tinyvoice` data and shortcut until migration is explicitly chosen.
 
 ## Done
@@ -30,12 +29,14 @@ This is the live work queue. Update it when work starts, finishes, or is blocked
 - [x] Phone benchmark gate (before Phase 2): `core/tinyvoice-bench` built for `x86_64-unknown-linux-gnu` and `aarch64-linux-android` (NDK `28.2.13676358`, API 29) and run on reference Android 15 arm64-v8a phone (`arm64-v8a`, Android 15). `threads=2` pinned to big cores (`cpu6..7`, `capacity=1024`) beat 1 and 4 threads: EN RTF `0.0343` (vs laptop `0.0222`), ML RTF `0.1016` (vs laptop `0.0698`), EN/ML load `286`/`303 ms`, in-process drop `65.4→7.7 MiB` EN / `64.7→11.3 MiB` ML. Logs in `tests/results/phone-bench/` and `tests/results/laptop-bench/`; notes in `../docs/notes/phone-benchmark.md`.
 - [x] KDE Wayland shortcut root cause reproduced: TinyVoice had a registered `Super+I` key but KDE reported the component inactive. A user-approved live `SetPresent` rebind made KDE report active, and the owner confirmed the physical key starts/stops dictation.
 - [x] v0.1.5 Linux `.deb` built and inspected: version, architecture, launcher, resources, and runtime dependencies checked; SHA-256 recorded in `BUILD_HANDOFF.md`.
-- [x] Source fix committed as `0ad3cf3` with KDE registration, observable errors, a conflict-free tested default, version bump, and troubleshooting notes.
+- [x] Source fix published as `7271e24` with KDE registration, observable errors, a conflict-free tested default, version bump, and troubleshooting notes.
 - [x] Align the GitHub Actions push trigger with the repository's `main` branch for use when the website-installed workflow is committed.
 - [x] Keep the Actions workflow as a website-installable template when GitHub rejected upload into `.github/workflows/` without `workflow` scope.
+- [x] Push source and workflow template to `shad-ct/TinyVoice` `main`; verified the remote commit and template path. The original local history is preserved on `backup/full-history`.
 
 ## To do next
 
+- [ ] Owner installs `docs/workflows/build-tinyvoice.yml` as `.github/workflows/build-tinyvoice.yml` through GitHub's website, then starts a manual run from the Actions tab.
 - [ ] Re-test fresh install and first-run global shortcut, tray toggle, and model selection on KDE Wayland after v0.1.5 is installed; the current `/usr/bin/tinyvoice` still uses the older app ID.
 - [ ] Finish Android cross-app IME manual QA and Windows native build/QA on available devices.
 - [ ] Clear the pre-existing desktop Clippy lint backlog (`cargo clippy -- -D warnings` currently reports 15 lints outside the shortcut change).

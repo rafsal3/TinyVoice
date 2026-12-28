@@ -218,7 +218,7 @@ Added:
 - `scripts/generate-icons.py` + `assets/icons/` (`svg/`, `png/` `16..1024`, `tray/` idle/warning/recording/transcribing, `windows/icon.ico`, `android/` launcher & foreground PNGs, `README.md`) and synced `src-tauri/icons/` and `src-tauri/resources/` tray PNGs.
 - Version-controlled `docs/spec/` (all 14 spec/questions/handoff files) and `docs/notes/` (`phase-0..5.md`, `phone-benchmark.md`) directly inside this `implementation/` Git repository so code, icons, and docs share one history. Original `../docs/` remains untouched.
 - Annotated Git milestone tags: `phase0-laptop-spike` (`258f40c`), `phase1-core-complete` (`50fe795`), `phone-bench-android-arm64-ref` (`16df527`), and `v0.1.0-android-alpha` (HEAD).
-## 2026-12-28 / Linux KDE shortcut repair / commit: `0ad3cf3`
+## 2026-12-28 / Linux KDE shortcut repair / published commit: `7271e24`
 
 Implemented: KDE registration now uses `org.kde.KGlobalAccel.setShortcut` with `SetPresent | NoAutoloading` (`2 | 4`) and checks both the returned key and component `isActive`. Pausing the recorder uses `setInactive` and resuming reactivates the action. Failed rebinds restore the previous binding. Settings reports the real active/error state instead of inferring it from a nonempty shortcut; shortcut-triggered action errors remain visible after the window opens. New installations default to `Super+O`, because `Alt+Space` was occupied on the tested KDE session. Desktop version bumped to 0.1.5.
 
@@ -234,10 +234,10 @@ Commands and outcomes:
 
 Actual platform/device: Linux KDE Plasma Wayland; owner confirmed physical `Super+I` activation after the live rebind. New source registration has compiled but a fresh install/first-run was not yet exercised.
 
-Publish status: `git push -u origin main` was rejected by GitHub because the current OAuth token has `repo` but not `workflow` scope and the commit includes `.github/workflows/build-tinyvoice.yml`. SSH authentication is unavailable. The owner chose to keep the workflow and complete the pending `gh auth refresh` device approval manually. The local commits are ready; the remote is still empty.
+Publish history: the first `git push -u origin main` was rejected by GitHub because the current OAuth token has `repo` but not `workflow` scope and the commit included `.github/workflows/build-tinyvoice.yml`. SSH authentication was unavailable. The owner then requested source first and chose to set up the Action through GitHub's website.
 
 Workflow correction before publish: `.github/workflows/build-tinyvoice.yml` now listens to pushes on `main` instead of the earlier `tinyvoice/main` branch. It also supports manual `workflow_dispatch` and pull requests. No repository secrets are referenced; the Android and Windows outputs are unsigned build artifacts.
 
-Publish decision: the owner asked for the code to be pushed first and will set up the Action through GitHub's website. The corrected workflow YAML was moved to `docs/workflows/build-tinyvoice.yml` and README now explains how to install it at `.github/workflows/build-tinyvoice.yml` on `main`. The repo history must omit earlier commits that created the restricted path before the GitHub push; preserve an original-history backup branch locally.
+Publish result: the corrected workflow YAML was moved to `docs/workflows/build-tinyvoice.yml`; README explains how to install it at `.github/workflows/build-tinyvoice.yml` on `main`. The publish branch was rewritten to omit the restricted workflow path from earlier commits, and the original history is preserved locally on `backup/full-history`. `git push -u origin main` then succeeded. `git ls-remote origin refs/heads/main` and the GitHub API verified commit `152858b5e2a2a3e1464bf363908a7c1cafe66905` on `main` and the workflow template in `docs/workflows/`. The repository has Actions enabled, but has zero registered workflows until the owner adds the file in the website.
 
-Next action: push `main` without a workflow at the restricted path, verify the remote branch, then give the owner exact website steps to install the template. A new installed-app validation remains pending approval for edits outside the project.
+Next action: owner creates `.github/workflows/build-tinyvoice.yml` on GitHub's `main` branch using the template, then runs Build TinyVoice from the Actions tab. A new installed-app validation remains pending approval for edits outside the project.
