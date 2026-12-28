@@ -237,3 +237,11 @@ Actual platform/device: Linux KDE Plasma Wayland; owner confirmed physical `Supe
 Publish result: the first `git push -u origin main` was rejected because the OAuth token lacks `workflow` scope. The owner requested source first. The publish branch was rewritten to omit the restricted workflow path from earlier commits, with original history preserved locally on `backup/full-history`. Source push to `shad-ct/TinyVoice` `main` succeeded. The owner added `.github/workflows/main.yml` through GitHub's website. `git pull --ff-only origin main` brought that commit into the local branch; GitHub registered `Build TinyVoice` and started the push run. The owner requested removal of the duplicate workflow template and the README guide; neither is needed now that the Action is installed.
 
 Next action: review the first GitHub Action run and address reported failures. A new installed-app validation remains pending approval for edits outside the project.
+
+## 2026-12-28 / GitHub catalog check repair / commit: `b83e39c`
+
+The first `Build TinyVoice` runs completed Android and Windows jobs successfully. `core-tests` failed at `python3 scripts/generate-tinyasr-catalog.py --check` because the generator defaulted to ignored `.cache/tinyasr/model-tree.json`, which is absent in GitHub's clean checkout. Added the 41-entry pinned Hugging Face metadata snapshot as `catalog/tinyasr-model-tree.json` and changed the generator default to that tracked path. The generator still checks the full catalog against its pinned digests, sizes, revision, and expected asset counts.
+
+Local verification: `python3 scripts/generate-tinyasr-catalog.py --check` passed against the tracked default and against the original cached metadata with `--tree`. A detached clean worktree of `b83e39c` had no `.cache/tinyasr/model-tree.json`, and the default `--check` passed there: 38 packs, 2 required assets, 1 optional asset. `git diff --check` passed.
+
+Next action: verify the check without the local cache, commit and push, then review the new Actions run.

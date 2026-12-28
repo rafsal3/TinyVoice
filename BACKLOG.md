@@ -4,6 +4,7 @@ This is the live work queue. Update it when work starts, finishes, or is blocked
 
 ## Doing now
 
+- [ ] Push the catalog CI fix and review the resulting GitHub run.
 - [ ] Validate the new `dev.shadCT.tinyvoice` package after installation with the owner's approval for changes outside the project. Preserve the currently working older `dev.adeldevs.tinyvoice` data and shortcut until migration is explicitly chosen.
 
 ## Done
@@ -32,10 +33,11 @@ This is the live work queue. Update it when work starts, finishes, or is blocked
 - [x] Source fix published as `7271e24` with KDE registration, observable errors, a conflict-free tested default, version bump, and troubleshooting notes.
 - [x] Push the KDE shortcut source fix to `shad-ct/TinyVoice` `main`. The original local history is preserved on `backup/full-history`.
 - [x] Pull the owner's `.github/workflows/main.yml` from GitHub; `Build TinyVoice` is active and its first push run started.
+- [x] Fix the catalog CI check in `b83e39c`: track the 41-entry pinned metadata snapshot and verify `--check` passes in a clean worktree with no `.cache` file.
 
 ## To do next
 
-- [ ] Review the first `Build TinyVoice` run and address any CI failures reported by GitHub.
+- [ ] Review the next `Build TinyVoice` run and address any CI failures reported by GitHub.
 - [ ] Re-test fresh install and first-run global shortcut, tray toggle, and model selection on KDE Wayland after v0.1.5 is installed; the current `/usr/bin/tinyvoice` still uses the older app ID.
 - [ ] Finish Android cross-app IME manual QA and Windows native build/QA on available devices.
 - [ ] Clear the pre-existing desktop Clippy lint backlog (`cargo clippy -- -D warnings` currently reports 15 lints outside the shortcut change).
