@@ -31,6 +31,7 @@ This is the live work queue. Update it when work starts, finishes, or is blocked
 - [x] KDE Wayland shortcut root cause reproduced: TinyVoice had a registered `Super+I` key but KDE reported the component inactive. A user-approved live `SetPresent` rebind made KDE report active, and the owner confirmed the physical key starts/stops dictation.
 - [x] v0.1.5 Linux `.deb` built and inspected: version, architecture, launcher, resources, and runtime dependencies checked; SHA-256 recorded in `BUILD_HANDOFF.md`.
 - [x] Source fix committed as `0ad3cf3` with KDE registration, observable errors, a conflict-free tested default, version bump, and troubleshooting notes.
+- [x] Align the GitHub Actions push trigger with the repository's `main` branch so the first published push starts the build.
 
 ## To do next
 

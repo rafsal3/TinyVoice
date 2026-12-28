@@ -236,4 +236,6 @@ Actual platform/device: Linux KDE Plasma Wayland; owner confirmed physical `Supe
 
 Publish status: `git push -u origin main` was rejected by GitHub because the current OAuth token has `repo` but not `workflow` scope and the commit includes `.github/workflows/build-tinyvoice.yml`. SSH authentication is unavailable. The owner chose to keep the workflow and complete the pending `gh auth refresh` device approval manually. The local commits are ready; the remote is still empty.
 
+Workflow correction before publish: `.github/workflows/build-tinyvoice.yml` now listens to pushes on `main` instead of the earlier `tinyvoice/main` branch. It also supports manual `workflow_dispatch` and pull requests. No repository secrets are referenced; the Android and Windows outputs are unsigned build artifacts.
+
 Next action: after the token gains `workflow` scope, rerun `git push -u origin main`, verify the remote branch, then validate the new package on install with the owner's approval (the repo instructions require approval before editing outside the project).
