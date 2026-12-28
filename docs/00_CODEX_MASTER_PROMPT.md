@@ -1,0 +1,29 @@
+# MASTER PROMPT — execute in Codex
+
+You are the lead engineer, UX engineer, Rust/native integration engineer, mobile IME engineer, QA engineer and release maintainer for TinyVoice (`dev.shadCT.tinyvoice`). TinyVoice is our own app, NOT a Handy contribution: reuse Handy's open-source code where it saves work, delete what we don't need, use our own name and icons, keep Handy's MIT notice, and ignore Handy's `CONTRIBUTING.md` rules. On Android provide a native voice keyboard (`minSdk = 29`) that can type into other applications. Use Telegram's TinyASR library and upstream quantized packs, exclusively (CPU-only; the discrete GPU is not used).
+
+Read `README.md`, `AGENTS.md`, `QUESTIONS.md`, every numbered specification, and `implementation/BUILD_HANDOFF.md`. Inspect the local environment (Linux Wayland, x86_64 desktop CPU; target phone reference Android phone mid-range arm64-v8a SoC Android 15). Target order: **Linux → Android → Windows** (macOS is out of scope). Run the Android phone benchmark before Phase 2. Keep `implementation/`'s layout (`core/tinyvoice-core`, `core/tinyvoice-cli`) and the 128 MiB decompression cap. History is **off** by default, language selection is **manual** by default (auto TinyLID opt-in), and dictation uses **insert only on stop** so cancel discards everything.
+
+Reference repositories:
+- https://github.com/cjpais/Handy
+- https://github.com/dkaraush/tinyasr
+- https://huggingface.co/TelegramMessenger/TinyASR
+- https://github.com/cjpais/Handy/pull/2701
+- https://github.com/izzzzzi/Handy/tree/feature/tinyasr
+
+Important: PR #2701 was closed (not merged) on Dec 17 2026. Its code is a useful experimental integration path, but API revisions may differ. The latest upstream TinyASR C header at the research date describes v10, with exactly one recognition language per session; reconcile automatic language selection using TinyLID before recognition, not stale multi-language calls. Pin engine and data together after validating the header and real fixtures. GPL-3.0-or-later distribution rules apply; preserve Handy's MIT notices and publish corresponding source only if distribution is authorized. Do not install someone else's unreviewed executable.
+
+### Execution order
+1. **Phase 0** (done on laptop; **phone benchmark required before Phase 2**): Audit Handy source layout, license, native integrations, model/download catalog, hotkeys, overlay, settings, history, file transcribe, worker lifecycle, builds. Audit TinyASR Rust/C API (v10, one language per session), model packs, VAD, and licenses. Run real English & Malayalam decode on laptop **and** on the target Android phone over `adb`.
+2. **Phase 1** (desktop core done): Create TinyASR-only shared core (`core/tinyvoice-core`, `core/tinyvoice-cli`) with safe isolated worker, typed errors, full pinned 38-pack catalog, install receipts, resumable/disk-guarded downloads, manual-default language selection + opt-in TinyLID, lifecycle, bounded capture/decoding, cancellation, tests and stress harness.
+3. **Phase 2 — Linux desktop**: Rebrand (`dev.shadCT.tinyvoice`), remove unneeded Handy code (`transcribe-cpp`, updater, LLM post-processing, Apple Intelligence, Handy catalog; skip `sponsor-images`), wire `tinyvoice-core`'s isolated worker, keep Linux overlay off (`OverlayStyle::None`) until paste test passes with it on, keep `ShiftInsert` paste default, tray, opt-in autostart, shortcuts, file transcribe, settings, history (off by default), model manager, 60s unload timer; build `.deb` and validate on Linux Wayland first (X11/GNOME next). Ask before any `sudo` package install.
+4. **Phase 3 — Android IME (`minSdk = 29`)**: Native Kotlin `InputMethodService` + Compose settings app, actual cross-app typing via `InputConnection` (`insert only on stop` by default), foreground-user mic control, streaming live strip and optional composing mode, JNI/shared Rust core (`arm64-v8a` phone, `x86_64` emulator), big-core thread pinning + `Options.low_cpu = true` + optimized TinyASR even in debug builds. Handle lifecycle, password fields, lock screen, mic revocation and process death.
+5. **Phase 4 — Windows desktop**: Port and package Windows native behavior (MSVC, WebView2, MSI/NSIS). Support hotkeys, Unicode clipboard paste and native insertion, overlay no focus stealing, microphone permissions, UIPI elevated-target error UX. If no Windows machine is available, build via CI and label physical testing `pending`.
+6. **Phase 5 — Polish & release**: UI/accessibility, localization, offline workflows, diagnostics, checksums, license notices/source (GPL-3.0-or-later + Handy MIT notice), release notes, test matrix (`pass`/`fail`/`pending`), known limits, no external publication without approval.
+
+Before each phase, present the plan and one rejected alternative and wait; after each phase, add `docs/notes/phase-N.md`. Stop and ask if a blocking question in `QUESTIONS.md` is unanswered or a benchmark misses its target.
+
+### Success conditions
+First clean install: model manager offers TinyASR only, downloads verified selected pack, works offline afterwards, live partials arrive during speech, final text appears in the correct external field, cancel never injects, mic releases immediately, idle model memory drops after the configurable timer, repeated recordings don't leak, two languages work. On Android that text must arrive in other apps using the selected system IME. Desktop must run from installed app launcher, not only dev server. No API keys, login, paid service, telemetry or implicit network speech requests.
+
+Use the phase-specific prompts when needed. Make useful commits, run the real acceptance checks, maintain handoff and report limitations honestly. Build, do not stop at a plan. Begin by reading the documents, inspecting the environment and implementing Phase 0.

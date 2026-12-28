@@ -1,0 +1,18 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Default capabilities for TinyVoice",
+  "windows": ["main", "status_pill"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-start-dragging",
+    "core:window:allow-set-position",
+    "core:window:allow-set-size",
+    "core:window:allow-outer-position",
+    "opener:default",
+    "dialog:default",
+    "clipboard-manager:default",
+    "autostart:default",
+    "global-shortcut:default"
+  ]
+}

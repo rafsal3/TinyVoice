@@ -1,0 +1,24 @@
+{
+  "timestampUtc": "2026-12-28T02:45:31.777788+00:00",
+  "command": "bash scripts/phase1-smoke.sh (16 checks) + process-worker-stress --cycles 50 (300s timeout)",
+  "checks": {
+    "englishWorkerFinalAndUnload": "pass",
+    "malayalamWorkerFinalAndUnload": "pass",
+    "cancelHasNoFinalAndUnloads": "pass",
+    "englishProcessWorkerExit": "pass",
+    "malayalamProcessWorkerExit": "pass",
+    "processCancelNoFinalAndExit": "pass",
+    "processCrashRecoversAndExits": "pass",
+    "silenceProducesNoText": "pass",
+    "noiseProducesNoText": "pass",
+    "fileProgressMonotonic": "pass",
+    "fileCancelClean": "pass",
+    "englishLidRaw": "pass",
+    "englishLowConfidenceFallback": "pass",
+    "malayalamLid": "pass",
+    "silenceLid": "pass",
+    "installedLanguages": "pass",
+    "stress50CyclesStable": "pass"
+  },
+  "memoryNote": "Process-isolated worker exits after idle timeout so the OS reclaims 100% of native worker RSS. 50-cycle host RSS: 5416 KiB baseline, 5892 KiB after cycle 1, 5956 KiB after cycle 50 (+1.09%); peak worker RSS 59468 KiB."
+}

@@ -1,0 +1,23 @@
+# Phase 3 Notes — Android Voice Keyboard (`dev.shadCT.tinyvoice`, `minSdk = 29`)
+
+## What was built
+- **`implementation/core/tinyvoice-jni/`**: panic-safe C ABI static library (`libtinyvoice_core_ffi.a`, `12 MiB`, `arm64-v8a`) wrapping the shared `tinyvoice-core` crate (`default-features = false`, zero `reqwest`/`rustls` bloat). Every `extern "C"` call catches panics so Rust unwinding can never crash the JVM. Uses big-core `cpu_capacity` pinning (`threads=2` on reference Android phone), `Options.low_cpu = true`, monotonic `Options.clock`, and 30s default idle unload.
+- **`implementation/android/app/src/main/cpp/`**: minimal CMake + `<jni.h>` shim (`tinyvoice_jni.c`, `-Wall -Wextra -Werror`) using `GetDirectBufferAddress` for zero-copy direct-buffer audio input.
+- **`implementation/android/app/src/main/java/dev/shadCT/tinyvoice/`**:
+  - `TinyVoiceImeService.kt`: real Android `InputMethodService` (`BIND_INPUT_METHOD`), >= `48dp` touch targets, shape+text+color cues, TalkBack `contentDescription` labels, dark/light aware palette, scrollable live partial strip, **insert only on stop** (`commitText` once on matching `editorGeneration`), Cancel button discarding everything, explicit Space/Backspace/Enter keys, Switch Keyboard picker button, Copy fallback button, `onStartInput`/`onStartInputView`/`onFinishInputView`/`onFinishInput`/`onTrimMemory`/`ACTION_SCREEN_OFF` lifecycle guards, password-field lockout, and `IME_FLAG_NO_PERSONALIZED_LEARNING` history exclusion.
+  - `MainActivity.kt`: Home setup checklist + test `EditText`, Models manager (all 38 pinned TinyASR packs + required `silero-vad` & `tiny-lid` with search filter, real progress, cancel, delete, set active), Files tab (SAF WAV picker + copy/export `.txt`), History tab (**off by default**, max 100, clear-all), Settings tab (manual default / opt-in auto TinyLID, 30s default idle unload, trailing space, diagnostics), Help/Notices tab.
+  - `ModelRepository.kt`: HTTPS-only pinned Hugging Face download with `Range` resume, storage check, SHA-256 verification, and Rust core install/receipt activation. Added a `(name, size, mtime)`-keyed listing cache after real-device testing caught `MainActivity` re-hashing ~86 MiB on the UI thread (`WaitTime` dropped `1,861 ms` → `577 ms`).
+- Built via `implementation/scripts/build-android.sh` (`arm64-v8a` debug `4.1 MiB` & unsigned release `3.6 MiB`, `lintVitalRelease` passed).
+
+## Plain analogies
+- **InputMethodService (IME):** a real Android keyboard app that plugs straight into the OS typing slot (like the default keyboard), rather than a floating bubble that tries to spy on or tap other apps. That's why it can type directly into Notes, Chat, or a browser via `InputConnection` without Accessibility tricks.
+- **JNI + C shim:** like a bilingual translator sitting between Kotlin (Java side) and Rust (TinyASR engine). `GetDirectBufferAddress` lets both sides look at the exact same tray of audio samples in memory without photocopying it every 100 ms. `catch_unwind` makes sure if Rust ever trips, it hands Kotlin a readable error message instead of knocking the whole keyboard over.
+- **`editorGeneration` ticket:** if you start speaking in a chat box and quickly switch to a different app or lock the phone, the ticket number changes — so any late transcript is discarded instead of landing in the wrong app.
+
+## Rejected alternative
+Hosting React or Compose inside the `InputMethodService` keyboard view. Rejected because an IME needs tiny memory, instant popup latency, zero Compose/WebView compiler/runtime bloat, and direct Android View lifecycle control. Pure Android Views built in ~48 s with zero extra Maven dependencies and produced a `3.6 MiB` release APK.
+
+## Verified on physical reference Android 15 arm64-v8a phone vs. still manual
+- **Verified over `adb`:** `adb install -r` succeeded; `dev.shadCT.tinyvoice/.TinyVoiceImeService` registered in `ime list -a -s` without altering the default keyboard; `MainActivity` launched cleanly (`WaitTime: 577 ms`, zero `AndroidRuntime`/`linker`/`DEBUG` errors in `logcat`); baseline PSS `51,399 KiB` (Native Heap `7,972 KiB`); offline `silero_vad.onnx`, `en-ru-uk.tzf`, `ta-te-kn-ml.tzf`, and `tinylid.bin` staged in `files/models/`.
+- **Manual QA still required on phone:** grant Mic permission, enable & select TinyVoice in system keyboard picker, dictate English and Malayalam in Notes/browser/chat draft (verify live strip + insert only on stop + cancel + switch keyboard + password field refused + rotation + screen lock + mic revoke + 30s unload PSS).
+- **Pending:** `x86_64` emulator ABI build (`scripts/build-android.sh --all-abis`) and local release signing key (kept outside the repo).

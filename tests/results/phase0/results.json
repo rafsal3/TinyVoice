@@ -1,0 +1,33 @@
+{
+  "timestampUtc": "2026-12-28T01:52:05.512649+00:00",
+  "platform": "Linux-x86_64-with-glibc2.43",
+  "engineRevision": "39021c5372df3d311c9968583c60331e03ab097b",
+  "modelRevision": "7a22af6ecb5b28aab96afb92be6b528b079a4d7d",
+  "command": "bash scripts/phase0-smoke.sh",
+  "cases": {
+    "en-live": {
+      "status": "pass",
+      "evidence": "tests/results/phase0/en-live.log",
+      "nonemptyPartials": 18,
+      "finalCharacters": 87
+    },
+    "en-file": {
+      "status": "pass",
+      "evidence": "tests/results/phase0/en-file.log",
+      "nonemptyPartials": 0,
+      "finalCharacters": 86
+    },
+    "ml-live": {
+      "status": "pass",
+      "evidence": "tests/results/phase0/ml-live.log",
+      "nonemptyPartials": 21,
+      "finalCharacters": 207
+    },
+    "ml-file": {
+      "status": "pass",
+      "evidence": "tests/results/phase0/ml-file.log",
+      "nonemptyPartials": 0,
+      "finalCharacters": 206
+    }
+  }
+}

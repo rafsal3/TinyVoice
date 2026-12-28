@@ -1,0 +1,77 @@
+{
+  "timestampUtc": "2026-12-28T02:45:30Z",
+  "environment": "Linux x86_64, x86_64 desktop CPU, Linux Wayland",
+  "revision": "c829425306c06f4d204f3f944228f7d728168754+phase1",
+  "results": [
+    {
+      "id": "CORE-01",
+      "status": "pass",
+      "command": "python3 scripts/generate-tinyasr-catalog.py --check && cargo test --manifest-path core/tinyvoice-core/Cargo.toml --offline",
+      "evidence": "All 38 packs, 2 required companions (silero-vad, tiny-lid), and 1 optional companion (tiny-par) pinned to 7a22af6ecb5b28aab96afb92be6b528b079a4d7d; install receipts and corrupt/truncated/tampered/API mismatch tests passed",
+      "reason": "Full pinned catalog schema and asset integrity verified offline"
+    },
+    {
+      "id": "CORE-02",
+      "status": "pending",
+      "command": "cargo test --manifest-path core/tinyvoice-core/Cargo.toml --offline audio::tests",
+      "evidence": "Streaming 16/44.1/48 kHz mono/stereo PCM16/float32 conversion tests passed; real English file decode passed with 48 kHz stereo PCM16 and 44.1 kHz stereo float32 WAV",
+      "reason": "Physical mic capture, first-word preservation during real cold load, and platform queue saturation remain for Phase 2/4"
+    },
+    {
+      "id": "CORE-03",
+      "status": "pending",
+      "command": "bash scripts/phase1-smoke.sh",
+      "evidence": "tests/results/phase1/results.json; EN/ML streaming & final pass, silence-live.log and noise-live.log both produced empty final, 50-cycle EN exact (0 diffs) and ML 25/25 valid script (3 single-comma diffs)",
+      "reason": "WER/CER against independently verified reference transcripts and latency p50/p95 across 20 utterances remain unmeasured"
+    },
+    {
+      "id": "CORE-04",
+      "status": "pending",
+      "command": "bash scripts/phase1-smoke.sh",
+      "evidence": "tests/results/phase1/results.json; installed candidates derived from verified packs, raw English en 0.562, safe fallback none at 0.6, Malayalam ml 0.945, silence none",
+      "reason": "Broader multilingual LID accuracy and exploratory code-switch tests remain unmeasured"
+    },
+    {
+      "id": "CORE-05",
+      "status": "pass",
+      "command": "cargo test --manifest-path core/tinyvoice-core/Cargo.toml --offline idle::tests && timeout 300 tinyvoice-cli --mode process-worker-stress --cycles 50",
+      "evidence": "Fake-clock idle tests passed (30s/60s/immediate/keep-loaded/stale generation); EN/ML process worker exits on idle reclaiming 100% of worker RSS (57836/59448 KiB -> 0 KiB); 50-cycle host RSS 5416 -> 5892 (c1) -> 5956 KiB (c50, +1.09%)",
+      "reason": "Desktop idle worker exit and memory stability verified; Android trim-memory / PSS verification belongs to Phase 4"
+    },
+    {
+      "id": "CORE-06",
+      "status": "pending",
+      "command": "bash scripts/phase1-smoke.sh",
+      "evidence": "tests/results/phase1/en-process-crash.log, en-process-cancel.log, and ipc::tests; SIGKILL emits Error (no Final) and restarts with monotonic generation; bounded framing rejects oversized/NaN frames",
+      "reason": "Process isolation verified on Linux; JNI lifecycle and Kotlin error translation remain for Phase 4"
+    },
+    {
+      "id": "CORE-07",
+      "status": "pass",
+      "command": "cargo test --manifest-path core/tinyvoice-core/Cargo.toml --offline download::tests",
+      "evidence": "All 5 mock-HTTP loopback tests plus untrusted-redirect test passed (valid 206 resume, invalid Content-Range restart, disk-full guard, hash mismatch cleanup, cancel cleanup, writer lock, existing file preservation)",
+      "reason": "Verified offline with local HTTP server plus earlier real HTTPS VAD/TinyLID download"
+    },
+    {
+      "id": "CORE-08",
+      "status": "pending",
+      "command": "bash scripts/phase1-smoke.sh",
+      "evidence": "tests/results/phase1/file-progress.log (0.818 -> 1.000, source SHA-256 unchanged) and file-cancel.log (canceled: true, no final)",
+      "reason": "WAV decode with monotonic progress and cancel passed; non-WAV formats (MP3/M4A/OGG) belong to Phase 2/4 platform adapters"
+    },
+    {
+      "id": "DESK-01",
+      "status": "pending",
+      "command": null,
+      "evidence": null,
+      "reason": "TinyVoice desktop integration pending; missing Linux -dev packages require user authorization before apt install"
+    },
+    {
+      "id": "MOB-01",
+      "status": "pending",
+      "command": null,
+      "evidence": null,
+      "reason": "Android IME project not yet started; SDK/NDK present locally, no ADB device connected"
+    }
+  ]
+}

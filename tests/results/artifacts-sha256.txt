@@ -1,0 +1,6 @@
+418e52595549de6a5d5c073cc3a5f6f9e3f66392486dc9046a93565b3ac591f7  android/app/build/outputs/apk/debug/app-debug.apk
+8dbf341ebb504d08dedd146fa9315a18082fac4ead1efdb6c65fc5c4cb1ca6e6  android/app/build/outputs/apk/release/app-release-unsigned.apk
+904334884453f309af87ee6e62d70123427b323160404862fd4b533a1b9f9723  core/tinyvoice-jni/target/aarch64-linux-android/release/libtinyvoice_core_ffi.a
+0369015763068a17f66ed3fcdc72fb022c5389d06011ac5d8faff758c9e1375c  core/tinyvoice-cli/target/release/tinyvoice-cli
+a762d9e287ee6188952464c426126dce48645a6abac60d6c1827a6c7af6d9211  core/tinyvoice-bench/target/release/tinyvoice-bench
+02b67d6f5a5e3265b6fc4cbcfa40d607b915760c6231cabc79072013c9829d41  core/tinyvoice-bench/target/aarch64-linux-android/release/tinyvoice-bench
