@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate catalog/tinyasr-packs.json from pinned Hugging Face model-tree metadata.
+"""Generate catalog/tinyasr-packs.json from tracked pinned model-tree metadata.
 
 Only compressed sizes and SHA-256 digests published in the pinned official model tree are
 written here. Decompressed digests are recorded only for assets actually unpacked and hashed
@@ -192,7 +192,7 @@ def main() -> int:
     parser.add_argument(
         "--tree",
         type=Path,
-        default=Path(".cache/tinyasr/model-tree.json"),
+        default=Path("catalog/tinyasr-model-tree.json"),
         help="Path to pinned Hugging Face model-tree JSON",
     )
     parser.add_argument(
