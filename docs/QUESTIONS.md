@@ -42,12 +42,12 @@ Answer: Android 10 (API 29) — `minSdk = 29`.
 ## Blocking Phase 4 (Windows)
 
 **10. Do you have a Windows machine for testing?**
-Answer: nope
+Answer: No Windows machine is available for this release. Build the installer on the Windows GitHub runner; physical install and shortcut QA remain pending.
 ## Not blocking
 
 **11. Private use only, or will you share builds?**
 Sharing builds triggers GPL-3.0-or-later corresponding-source obligations.
-Answer: *(unanswered — placeholder `[private/public]` still needs your answer)*
+Answer: Public preview release requested for `shad-ct/TinyVoice` on 2026-12-28. Keep corresponding source available at the release tag.
 
 **12. Keep transcript history on by default?**
 Answer: No — history off by default. u can keep history as the user chooses, like last 5 etc.. 

@@ -49,6 +49,7 @@ __pycache__/
 
 # Local TinyASR research assets
 .cache/
+.release-secrets/
 
 # Android build outputs
 *.apk

@@ -4,8 +4,8 @@ This is the live work queue. Update it when work starts, finishes, or is blocked
 
 ## Doing now
 
-- [ ] Push the catalog CI fix and review the resulting GitHub run.
-- [ ] Validate the new `dev.shadCT.tinyvoice` package after installation with the owner's approval for changes outside the project. Preserve the currently working older `dev.adeldevs.tinyvoice` data and shortcut until migration is explicitly chosen.
+- [ ] Prepare a v0.1.6 public preview with a Linux `.deb`, Windows NSIS setup `.exe`, and signed Android `.apk`; verify each artifact and publish them on GitHub Releases.
+- [ ] Replace build-from-source installation instructions with direct release downloads and platform-specific first-run steps.
 
 ## Done
 
@@ -34,9 +34,15 @@ This is the live work queue. Update it when work starts, finishes, or is blocked
 - [x] Push the KDE shortcut source fix to `shad-ct/TinyVoice` `main`. The original local history is preserved on `backup/full-history`.
 - [x] Pull the owner's `.github/workflows/main.yml` from GitHub; `Build TinyVoice` is active and its first push run started.
 - [x] Fix the catalog CI check in `b83e39c`: track the 41-entry pinned metadata snapshot and verify `--check` passes in a clean worktree with no `.cache` file.
+- [x] GitHub's latest `Build TinyVoice` run passed all existing core, Android, and Windows CLI jobs; README already embeds the owner's TinyVoice screenshots from `screenshots/`.
+- [x] Build and inspect the 0.1.6 Linux DEB locally; package metadata and bundled launcher/binary match the release version.
+- [x] Generate a dedicated Android release signing key, keep it ignored by Git, and make a private backup outside the repository.
 
 ## To do next
 
+- [ ] Validate the new `dev.shadCT.tinyvoice` package after installation with the owner's approval for changes outside the project. Preserve the currently working older `dev.adeldevs.tinyvoice` data and shortcut until migration is explicitly chosen.
+- [ ] Test the NSIS installer on a physical Windows PC when one is available; CI build alone cannot verify installation or global shortcuts.
+- [ ] Back up the Android release signing key outside Git before any future update; future APKs must use the same key.
 - [ ] Review the next `Build TinyVoice` run and address any CI failures reported by GitHub.
 - [ ] Re-test fresh install and first-run global shortcut, tray toggle, and model selection on KDE Wayland after v0.1.5 is installed; the current `/usr/bin/tinyvoice` still uses the older app ID.
 - [ ] Finish Android cross-app IME manual QA and Windows native build/QA on available devices.

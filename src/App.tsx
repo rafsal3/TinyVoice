@@ -75,7 +75,7 @@ export default function App() {
   const [filePath, setFilePath] = useState<string | null>(null);
   const [fileProgress, setFileProgress] = useState<FileProgress | null>(null);
   const [recSeconds, setRecSeconds] = useState(0);
-  const [appVersion, setAppVersion] = useState("0.1.5");
+  const [appVersion, setAppVersion] = useState("0.1.6");
 
   const refreshAll = useCallback(async () => {
     const [st, cfg, cat, devs, tools, hist] = await Promise.all([

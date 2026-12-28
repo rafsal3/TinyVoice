@@ -245,3 +245,14 @@ The first `Build TinyVoice` runs completed Android and Windows jobs successfully
 Local verification: `python3 scripts/generate-tinyasr-catalog.py --check` passed against the tracked default and against the original cached metadata with `--tree`. A detached clean worktree of `b83e39c` had no `.cache/tinyasr/model-tree.json`, and the default `--check` passed there: 38 packs, 2 required assets, 1 optional asset. `git diff --check` passed.
 
 Next action: verify the check without the local cache, commit and push, then review the new Actions run.
+
+## 2026-12-28 / First installable preview release / in progress
+
+The owner requested three direct-download installers: Windows setup `.exe`, Linux `.deb`, and Android `.apk`, published on GitHub Releases. The repository now lives at the project root rather than the older `implementation/` layout documented above; current source and build paths use the root. The owner's screenshots are already tracked in `screenshots/` and embedded in README. The most recent GitHub build passed core tests, Android unsigned APK, and Windows CLI jobs, but does not yet build a Windows desktop installer.
+
+Plan: bump desktop and Android versions to 0.1.6, build and inspect Linux DEB locally, build an NSIS EXE on the Windows GitHub runner, sign the Android APK with a new release key stored outside Git, publish checksums and all three artifacts as a public preview release, then point README installation steps at the release. The owner has no Windows PC for hands-on installer QA. Alternative rejected: publishing the existing Android debug APK and Windows CLI binary as if they were installable release packages; the Android release needs a durable signing key, and the CLI binary is not the desktop app.
+
+Progress:
+- `pnpm tauri build --bundles deb` passed at desktop 0.1.6; `TinyVoice_0.1.6_amd64.deb` is 6,317,774 bytes and SHA-256 `34b89a84e810179021b8de37039cd111445be2a86560b5f23b2886ea326fdf5c`. `dpkg-deb -I/-c` confirmed amd64, version 0.1.6, app binary, launcher, resources, dependencies, and recommended layer-shell package. No system package was installed.
+- Android version code is 2 and version name is 0.1.6. A new 4096-bit RSA release keystore was created under ignored `.release-secrets/`, backed up privately outside Git, and the signing certificate has SHA-256 fingerprint `F2:64:82:DD:A4:57:7B:7D:B2:4C:26:F6:EE:73:D9:85:FB:29:5A:87:A3:F8:0A:D2:84:83:EA:E0:8E:0F:AA:8D`. Never commit the keystore or password. `scripts/sign-android-apk.sh` signs and verifies a release APK without putting the password on a command line.
+- The owner declined an OAuth `workflow` scope refresh. A Windows installer job is prepared locally in `.github/workflows/main.yml` but cannot be pushed with the current token. Trying Tauri's documented Linux cross-build route with user-local Rust target, NSIS, and `cargo-xwin` instead.
