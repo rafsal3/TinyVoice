@@ -4,9 +4,8 @@ This is the live work queue. Update it when work starts, finishes, or is blocked
 
 ## Doing now
 
-- [ ] Phase 2 finish: user runs `sudo apt install` for Linux `-dev` headers, then swap `src-tauri/src/` off `transcribe-cpp` onto `tinyvoice-core::process_worker::ProcessWorker`, build `.deb`, and test on Linux Wayland.
-- [ ] Phase 3 manual QA: grant Mic, enable/select `TinyVoice Voice Keyboard` on reference Android phone (APK + offline EN/ML/VAD/LID already installed), test Notes/browser/chat/password field + lifecycle + 30s PSS.
-- [ ] Await 4 open answers in `../docs/QUESTIONS.md`: mixed ML+EN, ML accuracy usability (after testing), sharing (`private`/`public`), Windows machine (`yes`/`no`).
+- [ ] Push the verified v0.1.5 KDE shortcut repair to `shad-ct/TinyVoice` as requested.
+- [ ] Validate the new `dev.shadCT.tinyvoice` package after installation with the owner's approval for changes outside the project. Preserve the currently working older `dev.adeldevs.tinyvoice` data and shortcut until migration is explicitly chosen.
 
 ## Done
 
@@ -29,10 +28,15 @@ This is the live work queue. Update it when work starts, finishes, or is blocked
 - [x] Phase 1 downloader hardened: validated `Range`/`If-Range`/`Content-Range`/`ETag` resume, `200`/`416`/bad-range fallback, Unix `statvfs` disk-space guard, `.lock` writer guard, cancel cleanup, and 5 local mock-HTTP tests + untrusted-redirect test.
 - [x] Phase 1 smoke & stress: 26/26 core unit tests pass, clippy `-D warnings` clean, 17/17 checks pass (silence/noise empty, monotonic `file-progress`, clean file cancel, EN/ML process worker exit, crash recovery, 50-cycle alternating EN/ML stress with +1.09% host RSS growth and 0 lingering worker PIDs).
 - [x] Phone benchmark gate (before Phase 2): `core/tinyvoice-bench` built for `x86_64-unknown-linux-gnu` and `aarch64-linux-android` (NDK `28.2.13676358`, API 29) and run on reference Android 15 arm64-v8a phone (`arm64-v8a`, Android 15). `threads=2` pinned to big cores (`cpu6..7`, `capacity=1024`) beat 1 and 4 threads: EN RTF `0.0343` (vs laptop `0.0222`), ML RTF `0.1016` (vs laptop `0.0698`), EN/ML load `286`/`303 ms`, in-process drop `65.4→7.7 MiB` EN / `64.7→11.3 MiB` ML. Logs in `tests/results/phone-bench/` and `tests/results/laptop-bench/`; notes in `../docs/notes/phone-benchmark.md`.
+- [x] KDE Wayland shortcut root cause reproduced: TinyVoice had a registered `Super+I` key but KDE reported the component inactive. A user-approved live `SetPresent` rebind made KDE report active, and the owner confirmed the physical key starts/stops dictation.
+- [x] v0.1.5 Linux `.deb` built and inspected: version, architecture, launcher, resources, and runtime dependencies checked; SHA-256 recorded in `BUILD_HANDOFF.md`.
+- [x] Source fix committed as `0ad3cf3` with KDE registration, observable errors, a conflict-free tested default, version bump, and troubleshooting notes.
 
 ## To do next
 
-- [ ] Phase 1: complete the full verified model catalog, safe range-resume and disk-full tests, installed-pack-only TinyLID selection, process isolation, repeat/crash tests, and CORE-01–08 acceptance tests.
+- [ ] Re-test fresh install and first-run global shortcut, tray toggle, and model selection on KDE Wayland after v0.1.5 is installed; the current `/usr/bin/tinyvoice` still uses the older app ID.
+- [ ] Finish Android cross-app IME manual QA and Windows native build/QA on available devices.
+- [ ] Clear the pre-existing desktop Clippy lint backlog (`cargo clippy -- -D warnings` currently reports 15 lints outside the shortcut change).
 - [x] Phase 2 (partial, no `sudo`): rebranded desktop configs (`tauri.conf.json`, `tauri.windows.conf.json`, `capabilities/*.json`, `package.json`) to `TinyVoice` / `dev.shadCT.tinyvoice` / `0.1.0`, removed Handy updater and `transcribe-libs` mappings, generated 17 original TinyVoice desktop icons.
 - [x] Phase 3 (Android IME built & installed): `core/tinyvoice-jni` (`arm64-v8a` staticlib, panic-safe C ABI, big-core pinning, `low_cpu=true`, direct buffers) + `android/` (`minSdk = 29`, `TinyVoiceImeService`, `MainActivity` 6 tabs, `ModelRepository` with cached listing & SHA-256 verification). Built debug `4.1 MiB` & unsigned release `3.6 MiB`, installed on reference Android phone, registered in `ime list -a -s`, launched cleanly (`577 ms`, zero crashes), offline EN/ML/VAD/LID staged.
 - [x] Phase 4/5 artifacts: `NOTICE.md`, `docs/release-matrix.md`, `.github/workflows/build-tinyvoice.yml`, `tests/results/artifacts-sha256.txt`, and `../docs/notes/phase-2..5.md`.
@@ -46,8 +50,8 @@ This is the live work queue. Update it when work starts, finishes, or is blocked
 
 ## Current blockers and decisions
 
-- No Android device is connected over ADB; physical IME validation awaits a device.
+- Android IME interaction checks remain pending even though the phone benchmark and APK install were recorded earlier.
 - No Windows host is available in this Linux session; native Windows validation is pending.
 - The v10 API/branch decision is recorded in `docs/adr/0001-pinned-base-and-tinyasr.md`.
-- The CLI's live/file spike is verified, but it does not yet capture a microphone or insert text. The Handy source checkout still contains other engines and is not a TinyVoice product build.
-- The worker drops native model/session handles after idle, but Linux process RSS remained 109,092 KiB 10 seconds after unload in the Malayalam smoke run (4,324 KiB baseline). Process isolation or measured allocator reclamation is required before claiming memory recovery. Android must be measured separately with `adb dumpsys meminfo`.
+- The installed `/usr/bin/tinyvoice` is from the older `dev.adeldevs.tinyvoice` build, while this repository's current app ID is `dev.shadCT.tinyvoice`. Do not overwrite or migrate user models/settings without an explicit choice.
+- The KDE shortcut is working in the current user session after the approved rebind. Source 0.1.5 still needs a fresh installed-app validation; no system package was replaced during this work.

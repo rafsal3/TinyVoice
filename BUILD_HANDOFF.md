@@ -218,3 +218,20 @@ Added:
 - `scripts/generate-icons.py` + `assets/icons/` (`svg/`, `png/` `16..1024`, `tray/` idle/warning/recording/transcribing, `windows/icon.ico`, `android/` launcher & foreground PNGs, `README.md`) and synced `src-tauri/icons/` and `src-tauri/resources/` tray PNGs.
 - Version-controlled `docs/spec/` (all 14 spec/questions/handoff files) and `docs/notes/` (`phase-0..5.md`, `phone-benchmark.md`) directly inside this `implementation/` Git repository so code, icons, and docs share one history. Original `../docs/` remains untouched.
 - Annotated Git milestone tags: `phase0-laptop-spike` (`258f40c`), `phase1-core-complete` (`50fe795`), `phone-bench-android-arm64-ref` (`16df527`), and `v0.1.0-android-alpha` (HEAD).
+## 2026-12-28 / Linux KDE shortcut repair / commit: `0ad3cf3`
+
+Implemented: KDE registration now uses `org.kde.KGlobalAccel.setShortcut` with `SetPresent | NoAutoloading` (`2 | 4`) and checks both the returned key and component `isActive`. Pausing the recorder uses `setInactive` and resuming reactivates the action. Failed rebinds restore the previous binding. Settings reports the real active/error state instead of inferring it from a nonempty shortcut; shortcut-triggered action errors remain visible after the window opens. New installations default to `Super+O`, because `Alt+Space` was occupied on the tested KDE session. Desktop version bumped to 0.1.5.
+
+Root cause and live evidence: the installed `Super+I` shortcut was assigned to the older `dev.adeldevs.tinyvoice-toggle.desktop` entry, but `org.kde.kglobalaccel.Component.isActive` returned `false`. The source used `setForeignShortcut`, which assigned the key without marking the action present. With the owner's explicit approval for a user-session rebind, `setShortcut(..., [268435529], 6)` returned the requested key and `isActive` became `true`. The owner then pressed `Super+I` and confirmed dictation started/stopped. This changed only the current user's TinyVoice KDE binding and required no sudo. The installed `/usr/bin/tinyvoice` still uses the older app ID; the new package has not been installed over it.
+
+Commands and outcomes:
+- `cargo check --manifest-path src-tauri/Cargo.toml`: passed.
+- `cargo test --manifest-path src-tauri/Cargo.toml --locked kde_shortcut`: 2 focused tests passed for common Qt key codes and the active flag.
+- `pnpm run build`: TypeScript and Vite production build passed.
+- `cargo clippy --manifest-path src-tauri/Cargo.toml --locked -- -D warnings`: failed on 15 existing desktop lints after fixing the shortcut parser's four lints. Remaining warnings are nested `if` statements, two derivable defaults, and an existing identical `if` branch; `cargo check` and the focused tests passed.
+- `cargo clippy --manifest-path src-tauri/Cargo.toml --locked -- -D warnings -A clippy::collapsible_if -A clippy::derivable_impls -A clippy::if_same_then_else`: passed with those known baseline lint categories suppressed; the vendored `tinyasr` crate still emits its existing dead-code warning.
+- `pnpm tauri build --bundles deb`: passed; produced `src-tauri/target/release/bundle/deb/TinyVoice_0.1.5_amd64.deb` (6,221,664 bytes, SHA-256 `8c66ecd89c3a94832a814e7d4e1dfd72bb1c641155c73390d5e091259895b95d`). `dpkg-deb -I/-c` confirmed version 0.1.5, amd64 binary, desktop launcher, tray resources, and runtime dependencies. The package remains uninstalled.
+
+Actual platform/device: Linux KDE Plasma Wayland; owner confirmed physical `Super+I` activation after the live rebind. New source registration has compiled but a fresh install/first-run was not yet exercised.
+
+Next action: push the source fix to the owner-requested `https://github.com/shad-ct/TinyVoice`, then validate the new package on install with the owner's approval (the repo instructions require approval before editing outside the project).
