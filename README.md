@@ -36,6 +36,10 @@ Private, offline, cross-platform voice dictation (`dev.shadCT.tinyvoice`) powere
 
 Run TinyVoice once after installing an update so it can register its launcher with KDE. In Settings, check the **Active globally** badge or the error below the shortcut recorder. A saved key combination alone does not mean KDE is dispatching it. The tray remains available for starting and stopping dictation while you change a conflicting binding.
 
+## GitHub Actions
+
+The workflow template is in `docs/workflows/build-tinyvoice.yml`. To enable it from GitHub's website, create `.github/workflows/build-tinyvoice.yml` on the repository's `main` branch and paste in the template. It runs core checks, builds unsigned Android APKs and Windows CLI binaries, and can also be run manually from the Actions tab. No repository secrets are required for these unsigned builds.
+
 ## Common commands
 ```bash
 # Build Linux desktop .deb (requires Tauri Linux -dev packages)

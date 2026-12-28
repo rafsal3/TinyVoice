@@ -238,4 +238,6 @@ Publish status: `git push -u origin main` was rejected by GitHub because the cur
 
 Workflow correction before publish: `.github/workflows/build-tinyvoice.yml` now listens to pushes on `main` instead of the earlier `tinyvoice/main` branch. It also supports manual `workflow_dispatch` and pull requests. No repository secrets are referenced; the Android and Windows outputs are unsigned build artifacts.
 
-Next action: after the token gains `workflow` scope, rerun `git push -u origin main`, verify the remote branch, then validate the new package on install with the owner's approval (the repo instructions require approval before editing outside the project).
+Publish decision: the owner asked for the code to be pushed first and will set up the Action through GitHub's website. The corrected workflow YAML was moved to `docs/workflows/build-tinyvoice.yml` and README now explains how to install it at `.github/workflows/build-tinyvoice.yml` on `main`. The repo history must omit earlier commits that created the restricted path before the GitHub push; preserve an original-history backup branch locally.
+
+Next action: push `main` without a workflow at the restricted path, verify the remote branch, then give the owner exact website steps to install the template. A new installed-app validation remains pending approval for edits outside the project.

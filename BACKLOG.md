@@ -4,7 +4,7 @@ This is the live work queue. Update it when work starts, finishes, or is blocked
 
 ## Doing now
 
-- [ ] Push the verified v0.1.5 KDE shortcut repair to `shad-ct/TinyVoice` as requested. GitHub rejected the first `git push` because the current OAuth token lacks `workflow` scope; owner is completing `gh auth refresh` to keep the Actions workflow in the repo.
+- [ ] Push the verified v0.1.5 KDE shortcut repair to `shad-ct/TinyVoice` as requested. The GitHub Actions YAML is staged as a `docs/workflows/` template for the owner to install through GitHub's website; the OAuth token lacks `workflow` scope.
 - [ ] Validate the new `dev.shadCT.tinyvoice` package after installation with the owner's approval for changes outside the project. Preserve the currently working older `dev.adeldevs.tinyvoice` data and shortcut until migration is explicitly chosen.
 
 ## Done
@@ -31,7 +31,8 @@ This is the live work queue. Update it when work starts, finishes, or is blocked
 - [x] KDE Wayland shortcut root cause reproduced: TinyVoice had a registered `Super+I` key but KDE reported the component inactive. A user-approved live `SetPresent` rebind made KDE report active, and the owner confirmed the physical key starts/stops dictation.
 - [x] v0.1.5 Linux `.deb` built and inspected: version, architecture, launcher, resources, and runtime dependencies checked; SHA-256 recorded in `BUILD_HANDOFF.md`.
 - [x] Source fix committed as `0ad3cf3` with KDE registration, observable errors, a conflict-free tested default, version bump, and troubleshooting notes.
-- [x] Align the GitHub Actions push trigger with the repository's `main` branch so the first published push starts the build.
+- [x] Align the GitHub Actions push trigger with the repository's `main` branch for use when the website-installed workflow is committed.
+- [x] Keep the Actions workflow as a website-installable template when GitHub rejected upload into `.github/workflows/` without `workflow` scope.
 
 ## To do next
 
