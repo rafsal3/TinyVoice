@@ -4,8 +4,7 @@ This is the live work queue. Update it when work starts, finishes, or is blocked
 
 ## Doing now
 
-- [ ] Prepare a v0.1.6 public preview with a Linux `.deb`, Windows NSIS setup `.exe`, and signed Android `.apk`; verify each artifact and publish them on GitHub Releases.
-- [ ] Replace build-from-source installation instructions with direct release downloads and platform-specific first-run steps.
+- [ ] Review the CI run triggered by the published release README and record any failures.
 
 ## Done
 
@@ -37,15 +36,18 @@ This is the live work queue. Update it when work starts, finishes, or is blocked
 - [x] GitHub's latest `Build TinyVoice` run passed all existing core, Android, and Windows CLI jobs; README already embeds the owner's TinyVoice screenshots from `screenshots/`.
 - [x] Build and inspect the 0.1.6 Linux DEB locally; package metadata and bundled launcher/binary match the release version.
 - [x] Generate a dedicated Android release signing key, keep it ignored by Git, and make a private backup outside the repository.
+- [x] Publish `v0.1.6-beta.1` on GitHub Releases with the Linux DEB, Windows NSIS setup EXE, signed Android APK, and matching SHA-256 checksums.
+- [x] Replace build-from-source installation instructions with direct release downloads and platform-specific first-run steps in README.
 
 ## To do next
 
 - [ ] Validate the new `dev.shadCT.tinyvoice` package after installation with the owner's approval for changes outside the project. Preserve the currently working older `dev.adeldevs.tinyvoice` data and shortcut until migration is explicitly chosen.
-- [ ] Test the NSIS installer on a physical Windows PC when one is available; CI build alone cannot verify installation or global shortcuts.
-- [ ] Back up the Android release signing key outside Git before any future update; future APKs must use the same key.
+- [ ] Test the cross-built NSIS installer on a physical Windows PC when one is available; archive checks cannot verify installation or global shortcuts.
+- [ ] Preserve both private backups of the Android release signing key and password; future APKs must use the same key.
 - [ ] Review the next `Build TinyVoice` run and address any CI failures reported by GitHub.
 - [ ] Re-test fresh install and first-run global shortcut, tray toggle, and model selection on KDE Wayland after v0.1.5 is installed; the current `/usr/bin/tinyvoice` still uses the older app ID.
 - [ ] Finish Android cross-app IME manual QA and Windows native build/QA on available devices.
+- [ ] Add an NSIS installer job to GitHub Actions when the owner updates `main.yml` through GitHub or authorizes a CLI token with `workflow` scope. The existing workflow still only builds the Windows CLI.
 - [ ] Clear the pre-existing desktop Clippy lint backlog (`cargo clippy -- -D warnings` currently reports 15 lints outside the shortcut change).
 - [x] Phase 2 (partial, no `sudo`): rebranded desktop configs (`tauri.conf.json`, `tauri.windows.conf.json`, `capabilities/*.json`, `package.json`) to `TinyVoice` / `dev.shadCT.tinyvoice` / `0.1.0`, removed Handy updater and `transcribe-libs` mappings, generated 17 original TinyVoice desktop icons.
 - [x] Phase 3 (Android IME built & installed): `core/tinyvoice-jni` (`arm64-v8a` staticlib, panic-safe C ABI, big-core pinning, `low_cpu=true`, direct buffers) + `android/` (`minSdk = 29`, `TinyVoiceImeService`, `MainActivity` 6 tabs, `ModelRepository` with cached listing & SHA-256 verification). Built debug `4.1 MiB` & unsigned release `3.6 MiB`, installed on reference Android phone, registered in `ime list -a -s`, launched cleanly (`577 ms`, zero crashes), offline EN/ML/VAD/LID staged.
