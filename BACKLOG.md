@@ -30,19 +30,18 @@ This is the live work queue. Update it when work starts, finishes, or is blocked
 - [x] KDE Wayland shortcut root cause reproduced: TinyVoice had a registered `Super+I` key but KDE reported the component inactive. A user-approved live `SetPresent` rebind made KDE report active, and the owner confirmed the physical key starts/stops dictation.
 - [x] v0.1.5 Linux `.deb` built and inspected: version, architecture, launcher, resources, and runtime dependencies checked; SHA-256 recorded in `BUILD_HANDOFF.md`.
 - [x] Source fix published as `7271e24` with KDE registration, observable errors, a conflict-free tested default, version bump, and troubleshooting notes.
-- [x] Align the GitHub Actions push trigger with the repository's `main` branch for use when the website-installed workflow is committed.
-- [x] Keep the Actions workflow as a website-installable template when GitHub rejected upload into `.github/workflows/` without `workflow` scope.
-- [x] Push source and workflow template to `shad-ct/TinyVoice` `main`; verified the remote commit and template path. The original local history is preserved on `backup/full-history`.
+- [x] Push the KDE shortcut source fix to `shad-ct/TinyVoice` `main`. The original local history is preserved on `backup/full-history`.
+- [x] Pull the owner's `.github/workflows/main.yml` from GitHub; `Build TinyVoice` is active and its first push run started.
 
 ## To do next
 
-- [ ] Owner installs `docs/workflows/build-tinyvoice.yml` as `.github/workflows/build-tinyvoice.yml` through GitHub's website, then starts a manual run from the Actions tab.
+- [ ] Review the first `Build TinyVoice` run and address any CI failures reported by GitHub.
 - [ ] Re-test fresh install and first-run global shortcut, tray toggle, and model selection on KDE Wayland after v0.1.5 is installed; the current `/usr/bin/tinyvoice` still uses the older app ID.
 - [ ] Finish Android cross-app IME manual QA and Windows native build/QA on available devices.
 - [ ] Clear the pre-existing desktop Clippy lint backlog (`cargo clippy -- -D warnings` currently reports 15 lints outside the shortcut change).
 - [x] Phase 2 (partial, no `sudo`): rebranded desktop configs (`tauri.conf.json`, `tauri.windows.conf.json`, `capabilities/*.json`, `package.json`) to `TinyVoice` / `dev.shadCT.tinyvoice` / `0.1.0`, removed Handy updater and `transcribe-libs` mappings, generated 17 original TinyVoice desktop icons.
 - [x] Phase 3 (Android IME built & installed): `core/tinyvoice-jni` (`arm64-v8a` staticlib, panic-safe C ABI, big-core pinning, `low_cpu=true`, direct buffers) + `android/` (`minSdk = 29`, `TinyVoiceImeService`, `MainActivity` 6 tabs, `ModelRepository` with cached listing & SHA-256 verification). Built debug `4.1 MiB` & unsigned release `3.6 MiB`, installed on reference Android phone, registered in `ime list -a -s`, launched cleanly (`577 ms`, zero crashes), offline EN/ML/VAD/LID staged.
-- [x] Phase 4/5 artifacts: `NOTICE.md`, `docs/release-matrix.md`, `.github/workflows/build-tinyvoice.yml`, `tests/results/artifacts-sha256.txt`, and `../docs/notes/phase-2..5.md`.
+- [x] Phase 4/5 artifacts: `NOTICE.md`, `docs/release-matrix.md`, `tests/results/artifacts-sha256.txt`, and `../docs/notes/phase-2..5.md`; the owner added `.github/workflows/main.yml` through GitHub.
 
 ## Working method
 
