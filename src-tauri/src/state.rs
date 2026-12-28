@@ -40,6 +40,9 @@ pub struct StatusSnapshot {
     pub active_pack_id: Option<String>,
     pub active_language: String,
     pub models_dir: String,
+    pub shortcut_error: Option<String>,
+    pub shortcut_active: bool,
+    pub action_error: Option<String>,
 }
 
 pub struct ActiveDictation {
@@ -57,6 +60,9 @@ pub struct AppState {
     pub active: Mutex<Option<ActiveDictation>>,
     pub download_cancels: Mutex<HashMap<String, Arc<AtomicBool>>>,
     pub file_cancel: Mutex<Option<Arc<AtomicBool>>>,
+    pub shortcut_error: Mutex<Option<String>>,
+    pub shortcut_active: Mutex<bool>,
+    pub action_error: Mutex<Option<String>>,
 }
 
 impl AppState {
@@ -99,28 +105,45 @@ impl AppState {
             active: Mutex::new(None),
             download_cancels: Mutex::new(HashMap::new()),
             file_cancel: Mutex::new(None),
+            shortcut_error: Mutex::new(None),
+            shortcut_active: Mutex::new(false),
+            action_error: Mutex::new(None),
         })
     }
 
     pub fn snapshot(&self) -> StatusSnapshot {
         let mdir = settings::models_dir();
         let settings = self.settings.lock().map(|g| g.clone()).unwrap_or_default();
-        let phase = self
-            .phase
-            .lock()
-            .map(|g| *g)
-            .unwrap_or(SessionPhase::Idle);
+        let phase = self.phase.lock().map(|g| *g).unwrap_or(SessionPhase::Idle);
         let pid = self.worker.worker_pid();
         StatusSnapshot {
             phase,
             worker_alive: pid.is_some(),
             worker_pid: pid,
             installed_languages: self.catalog.installed_languages(&mdir),
-            vad_installed: self.catalog.verified_asset_path("silero-vad", &mdir).is_ok(),
+            vad_installed: self
+                .catalog
+                .verified_asset_path("silero-vad", &mdir)
+                .is_ok(),
             lid_installed: self.catalog.verified_asset_path("tiny-lid", &mdir).is_ok(),
             active_pack_id: settings.active_pack_id,
             active_language: settings.language,
             models_dir: mdir.to_string_lossy().into_owned(),
+            shortcut_error: self
+                .shortcut_error
+                .lock()
+                .ok()
+                .and_then(|error| error.clone()),
+            shortcut_active: self
+                .shortcut_active
+                .lock()
+                .map(|active| *active)
+                .unwrap_or(false),
+            action_error: self
+                .action_error
+                .lock()
+                .ok()
+                .and_then(|error| error.clone()),
         }
     }
 
@@ -153,10 +176,7 @@ impl AppState {
             out.push(CatalogItemView {
                 id: pack.id.clone(),
                 kind: "pack".into(),
-                display_name: pack
-                    .display_name
-                    .clone()
-                    .unwrap_or_else(|| pack.id.clone()),
+                display_name: pack.display_name.clone().unwrap_or_else(|| pack.id.clone()),
                 filename: pack.filename.clone(),
                 languages: pack.languages.clone(),
                 bytes: pack.bytes,

@@ -13,7 +13,7 @@ use crate::state::{ActiveDictation, AppState, CatalogItemView, SessionPhase, Sta
 use serde::Serialize;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Arc};
+use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::Duration;
 use tauri::image::Image;
@@ -87,7 +87,14 @@ fn emit_overlay_config(app: &AppHandle, state: &AppState) {
     let (style, language, ox, oy) = state
         .settings
         .lock()
-        .map(|s| (s.overlay_style, s.language.clone(), s.overlay_x, s.overlay_y))
+        .map(|s| {
+            (
+                s.overlay_style,
+                s.language.clone(),
+                s.overlay_x,
+                s.overlay_y,
+            )
+        })
         .unwrap_or((OverlayStyle::MonoTitaniumPill, "en".into(), None, None));
     if let Some(win) = app.get_webview_window("status_pill") {
         let (w, h) = style.dimensions();
@@ -99,19 +106,32 @@ fn emit_overlay_config(app: &AppHandle, state: &AppState) {
             let _ = win.hide();
         }
     }
-    let _ = app.emit("tinyvoice://overlay-config", OverlayConfigPayload { style, language });
+    let _ = app.emit(
+        "tinyvoice://overlay-config",
+        OverlayConfigPayload { style, language },
+    );
 }
 
 fn show_pill(app: &AppHandle, state: &AppState, mode: &'static str, label: &str) {
     let (style, language, ox, oy) = state
         .settings
         .lock()
-        .map(|s| (s.overlay_style, s.language.clone(), s.overlay_x, s.overlay_y))
+        .map(|s| {
+            (
+                s.overlay_style,
+                s.language.clone(),
+                s.overlay_x,
+                s.overlay_y,
+            )
+        })
         .unwrap_or((OverlayStyle::MonoTitaniumPill, "en".into(), None, None));
     if style == OverlayStyle::None {
         return;
     }
-    let _ = app.emit("tinyvoice://overlay-config", OverlayConfigPayload { style, language });
+    let _ = app.emit(
+        "tinyvoice://overlay-config",
+        OverlayConfigPayload { style, language },
+    );
     let _ = app.emit(
         "tinyvoice://pill",
         PillPayload {
@@ -191,11 +211,13 @@ fn show_main_window(app: &AppHandle) {
 
 fn start_dictation_inner(app: &AppHandle, state: &AppState) -> Result<(), String> {
     let (pack_id, language, device_name, auto_lang, min_prob) = {
-        let s = state.settings.lock().map_err(|_| "settings lock poisoned")?;
-        let pack = s
-            .active_pack_id
-            .clone()
-            .ok_or_else(|| "No language pack selected. Open Models to install or pick one.".to_string())?;
+        let s = state
+            .settings
+            .lock()
+            .map_err(|_| "settings lock poisoned")?;
+        let pack = s.active_pack_id.clone().ok_or_else(|| {
+            "No language pack selected. Open Models to install or pick one.".to_string()
+        })?;
         (
             pack,
             s.language.clone(),
@@ -213,11 +235,12 @@ fn start_dictation_inner(app: &AppHandle, state: &AppState) -> Result<(), String
     }
 
     let mdir = settings::models_dir();
-    let effective_lang = if auto_lang && state.catalog.verified_asset_path("tiny-lid", &mdir).is_ok() {
-        language.clone()
-    } else {
-        language.clone()
-    };
+    let effective_lang =
+        if auto_lang && state.catalog.verified_asset_path("tiny-lid", &mdir).is_ok() {
+            language.clone()
+        } else {
+            language.clone()
+        };
     let _ = min_prob;
 
     state
@@ -380,150 +403,166 @@ fn toggle_dictation(app: &AppHandle) {
     } else {
         start_dictation_inner(app, &state)
     };
-    if let Err(err) = result {
-        let _ = app.emit("tinyvoice://notice", err);
+    match result {
+        Ok(()) => {
+            if let Ok(mut last_error) = state.action_error.lock() {
+                *last_error = None;
+            }
+        }
+        Err(err) => {
+            eprintln!("TinyVoice dictation action failed: {err}");
+            if let Ok(mut last_error) = state.action_error.lock() {
+                *last_error = Some(err.clone());
+            }
+            show_main_window(app);
+            let _ = app.emit("tinyvoice://notice", err);
+        }
     }
+    emit_status(app, &state);
 }
 
 fn spawn_event_forwarder(app: AppHandle, state: Arc<AppState>) {
     let _ = thread::Builder::new()
         .name("tinyvoice-events".into())
-        .spawn(move || loop {
-            let Some(event) = state.worker.recv_event_timeout(Duration::from_millis(250)) else {
-                continue;
-            };
-            match event {
-                WorkerEvent::Loading { .. } => {
-                    if let Ok(mut p) = state.phase.lock() {
-                        *p = SessionPhase::Loading;
+        .spawn(move || {
+            loop {
+                let Some(event) = state.worker.recv_event_timeout(Duration::from_millis(250))
+                else {
+                    continue;
+                };
+                match event {
+                    WorkerEvent::Loading { .. } => {
+                        if let Ok(mut p) = state.phase.lock() {
+                            *p = SessionPhase::Loading;
+                        }
+                        show_pill(&app, &state, "loading", "Loading model…");
+                        emit_status(&app, &state);
                     }
-                    show_pill(&app, &state, "loading", "Loading model…");
-                    emit_status(&app, &state);
-                }
-                WorkerEvent::Listening { .. } => {
-                    if let Ok(mut p) = state.phase.lock() {
-                        *p = SessionPhase::Listening;
+                    WorkerEvent::Listening { .. } => {
+                        if let Ok(mut p) = state.phase.lock() {
+                            *p = SessionPhase::Listening;
+                        }
+                        show_pill(&app, &state, "recording", "Recording");
+                        emit_status(&app, &state);
                     }
-                    show_pill(&app, &state, "recording", "Recording");
-                    emit_status(&app, &state);
-                }
-                WorkerEvent::Text {
-                    kind,
-                    committed,
-                    tentative,
-                    ..
-                } => {
-                    let is_canceled = state
-                        .active
-                        .lock()
-                        .ok()
-                        .and_then(|g| g.as_ref().map(|a| a.cancel_requested))
-                        .unwrap_or(true);
-                    if !is_canceled
-                        && matches!(
-                            kind,
-                            UpdateKind::Partial | UpdateKind::Commit | UpdateKind::Replace
-                        )
-                    {
+                    WorkerEvent::Text {
+                        kind,
+                        committed,
+                        tentative,
+                        ..
+                    } => {
+                        let is_canceled = state
+                            .active
+                            .lock()
+                            .ok()
+                            .and_then(|g| g.as_ref().map(|a| a.cancel_requested))
+                            .unwrap_or(true);
+                        if !is_canceled
+                            && matches!(
+                                kind,
+                                UpdateKind::Partial | UpdateKind::Commit | UpdateKind::Replace
+                            )
+                        {
+                            let _ = app.emit(
+                                "tinyvoice://partial",
+                                PartialPayload {
+                                    committed,
+                                    tentative,
+                                },
+                            );
+                        }
+                    }
+                    WorkerEvent::Final { text, .. } => {
+                        let (canceled, lang) = if let Ok(mut active) = state.active.lock() {
+                            if let Some(sess) = active.take() {
+                                sess.audio_stop.store(true, Ordering::Relaxed);
+                                (sess.cancel_requested, sess.language)
+                            } else {
+                                (true, String::new())
+                            }
+                        } else {
+                            (true, String::new())
+                        };
+                        if let Ok(mut p) = state.phase.lock() {
+                            *p = SessionPhase::Idle;
+                        }
+                        emit_status(&app, &state);
+                        if !canceled {
+                            let (paste_method, restore_cb, history_on) = state
+                                .settings
+                                .lock()
+                                .map(|s| (s.paste_method, s.restore_clipboard, s.history_enabled))
+                                .unwrap_or_default();
+                            let app_clone = app.clone();
+                            let state_clone = Arc::clone(&state);
+                            let final_text = text.clone();
+                            let final_lang = lang.clone();
+                            thread::spawn(move || {
+                                let outcome =
+                                    paste::insert_final_text(&final_text, paste_method, restore_cb);
+                                let _ = history::append_history(
+                                    history_on,
+                                    &final_lang,
+                                    "dictation",
+                                    &final_text,
+                                );
+                                let done_label = if outcome.inserted {
+                                    "Inserted"
+                                } else if outcome.copied_to_clipboard {
+                                    "Copied"
+                                } else {
+                                    "No speech"
+                                };
+                                show_pill(&app_clone, &state_clone, "done", done_label);
+                                hide_pill_later(app_clone.clone(), state_clone, 1300);
+                                let _ = app_clone.emit(
+                                    "tinyvoice://final",
+                                    FinalPayload {
+                                        text: final_text,
+                                        language: final_lang,
+                                        outcome,
+                                    },
+                                );
+                            });
+                        }
+                    }
+                    WorkerEvent::Canceled { .. } => {
+                        if let Ok(mut active) = state.active.lock() {
+                            if let Some(sess) = active.take() {
+                                sess.audio_stop.store(true, Ordering::Relaxed);
+                            }
+                        }
+                        if let Ok(mut p) = state.phase.lock() {
+                            *p = SessionPhase::Idle;
+                        }
+                        show_pill(&app, &state, "canceled", "Canceled");
+                        hide_pill_later(app.clone(), Arc::clone(&state), 900);
                         let _ = app.emit(
                             "tinyvoice://partial",
                             PartialPayload {
-                                committed,
-                                tentative,
+                                committed: String::new(),
+                                tentative: String::new(),
                             },
                         );
+                        emit_status(&app, &state);
                     }
-                }
-                WorkerEvent::Final { text, .. } => {
-                    let (canceled, lang) = if let Ok(mut active) = state.active.lock() {
-                        if let Some(sess) = active.take() {
-                            sess.audio_stop.store(true, Ordering::Relaxed);
-                            (sess.cancel_requested, sess.language)
-                        } else {
-                            (true, String::new())
+                    WorkerEvent::Error { message, .. } => {
+                        if let Ok(mut active) = state.active.lock() {
+                            if let Some(sess) = active.take() {
+                                sess.audio_stop.store(true, Ordering::Relaxed);
+                            }
                         }
-                    } else {
-                        (true, String::new())
-                    };
-                    if let Ok(mut p) = state.phase.lock() {
-                        *p = SessionPhase::Idle;
-                    }
-                    emit_status(&app, &state);
-                    if !canceled {
-                        let (paste_method, restore_cb, history_on) = state
-                            .settings
-                            .lock()
-                            .map(|s| (s.paste_method, s.restore_clipboard, s.history_enabled))
-                            .unwrap_or_default();
-                        let app_clone = app.clone();
-                        let state_clone = Arc::clone(&state);
-                        let final_text = text.clone();
-                        let final_lang = lang.clone();
-                        thread::spawn(move || {
-                            let outcome =
-                                paste::insert_final_text(&final_text, paste_method, restore_cb);
-                            let _ = history::append_history(
-                                history_on,
-                                &final_lang,
-                                "dictation",
-                                &final_text,
-                            );
-                            let done_label = if outcome.inserted {
-                                "Inserted"
-                            } else if outcome.copied_to_clipboard {
-                                "Copied"
-                            } else {
-                                "No speech"
-                            };
-                            show_pill(&app_clone, &state_clone, "done", done_label);
-                            hide_pill_later(app_clone.clone(), state_clone, 1300);
-                            let _ = app_clone.emit(
-                                "tinyvoice://final",
-                                FinalPayload {
-                                    text: final_text,
-                                    language: final_lang,
-                                    outcome,
-                                },
-                            );
-                        });
-                    }
-                }
-                WorkerEvent::Canceled { .. } => {
-                    if let Ok(mut active) = state.active.lock() {
-                        if let Some(sess) = active.take() {
-                            sess.audio_stop.store(true, Ordering::Relaxed);
+                        if let Ok(mut p) = state.phase.lock() {
+                            *p = SessionPhase::Idle;
                         }
+                        show_pill(&app, &state, "error", "Error");
+                        hide_pill_later(app.clone(), Arc::clone(&state), 1800);
+                        let _ = app.emit("tinyvoice://notice", message);
+                        emit_status(&app, &state);
                     }
-                    if let Ok(mut p) = state.phase.lock() {
-                        *p = SessionPhase::Idle;
+                    WorkerEvent::Unloaded => {
+                        emit_status(&app, &state);
                     }
-                    show_pill(&app, &state, "canceled", "Canceled");
-                    hide_pill_later(app.clone(), Arc::clone(&state), 900);
-                    let _ = app.emit(
-                        "tinyvoice://partial",
-                        PartialPayload {
-                            committed: String::new(),
-                            tentative: String::new(),
-                        },
-                    );
-                    emit_status(&app, &state);
-                }
-                WorkerEvent::Error { message, .. } => {
-                    if let Ok(mut active) = state.active.lock() {
-                        if let Some(sess) = active.take() {
-                            sess.audio_stop.store(true, Ordering::Relaxed);
-                        }
-                    }
-                    if let Ok(mut p) = state.phase.lock() {
-                        *p = SessionPhase::Idle;
-                    }
-                    show_pill(&app, &state, "error", "Error");
-                    hide_pill_later(app.clone(), Arc::clone(&state), 1800);
-                    let _ = app.emit("tinyvoice://notice", message);
-                    emit_status(&app, &state);
-                }
-                WorkerEvent::Unloaded => {
-                    emit_status(&app, &state);
                 }
             }
         });
@@ -562,6 +601,15 @@ fn register_shortcut(app: &AppHandle, shortcut_str: &str) -> Result<(), String> 
     .map_err(|e| format!("register shortcut '{normalized}': {e}"))
 }
 
+fn record_shortcut_state(state: &AppState, active: bool, error: Option<String>) {
+    if let Ok(mut registered) = state.shortcut_active.lock() {
+        *registered = active;
+    }
+    if let Ok(mut last_error) = state.shortcut_error.lock() {
+        *last_error = error;
+    }
+}
+
 #[tauri::command]
 fn install_wayland_toggle_entry() -> Result<String, String> {
     kde_shortcut::write_toggle_entry()
@@ -584,7 +632,10 @@ fn get_overlay_config(state: State<'_, Arc<AppState>>) -> OverlayConfigPayload {
 
 #[tauri::command]
 fn save_overlay_position(state: State<'_, Arc<AppState>>, x: i32, y: i32) -> Result<(), String> {
-    let mut guard = state.settings.lock().map_err(|_| "settings lock poisoned")?;
+    let mut guard = state
+        .settings
+        .lock()
+        .map_err(|_| "settings lock poisoned")?;
     guard.overlay_x = Some(x);
     guard.overlay_y = Some(y);
     settings::save_settings(&guard)
@@ -626,15 +677,20 @@ fn set_shortcut_paused(
         .lock()
         .map(|s| s.shortcut.clone())
         .unwrap_or_default();
-    if kde_shortcut::is_kde_plasma() {
-        return kde_shortcut::set_paused(paused, &shortcut).map(|_| ());
-    }
-    if paused {
+    let result = if kde_shortcut::is_kde_plasma() {
+        kde_shortcut::set_paused(paused, &shortcut).map(|_| ())
+    } else if paused {
         let _ = app.global_shortcut().unregister_all();
         Ok(())
     } else {
         register_shortcut(&app, &shortcut)
+    };
+    match &result {
+        Ok(()) => record_shortcut_state(&state, !paused && !shortcut.trim().is_empty(), None),
+        Err(err) => record_shortcut_state(&state, false, Some(err.clone())),
     }
+    emit_status(&app, &state);
+    result
 }
 
 #[tauri::command]
@@ -662,7 +718,17 @@ fn update_settings(
         .map(|s| s.shortcut.clone())
         .unwrap_or_default();
     if next.shortcut != prev_shortcut {
-        register_shortcut(&app, &next.shortcut)?;
+        if let Err(err) = register_shortcut(&app, &next.shortcut) {
+            let restored = register_shortcut(&app, &prev_shortcut).is_ok();
+            record_shortcut_state(
+                &state,
+                restored && !prev_shortcut.trim().is_empty(),
+                Some(err.clone()),
+            );
+            emit_status(&app, &state);
+            return Err(err);
+        }
+        record_shortcut_state(&state, !next.shortcut.trim().is_empty(), None);
     }
     if next.autostart {
         let _ = app.autolaunch().enable();
@@ -740,18 +806,19 @@ fn download_asset(
         let total_hint = entry.as_ref().map(|e| e.bytes).unwrap_or(0);
         let app_prog = app.clone();
         let id_prog = id.clone();
-        let res = download::download_official(&st.catalog, &id, &mdir, &cancel, move |done, total| {
-            let _ = app_prog.emit(
-                "tinyvoice://download-progress",
-                DownloadProgressPayload {
-                    id: id_prog.clone(),
-                    downloaded: done,
-                    total: if total > 0 { total } else { total_hint },
-                    done: false,
-                    error: None,
-                },
-            );
-        });
+        let res =
+            download::download_official(&st.catalog, &id, &mdir, &cancel, move |done, total| {
+                let _ = app_prog.emit(
+                    "tinyvoice://download-progress",
+                    DownloadProgressPayload {
+                        id: id_prog.clone(),
+                        downloaded: done,
+                        total: if total > 0 { total } else { total_hint },
+                        done: false,
+                        error: None,
+                    },
+                );
+            });
         let outcome = match res {
             Ok(compressed_path) => {
                 // Install & verify into uncompressed runtime file + atomic receipt.
@@ -806,11 +873,7 @@ fn cancel_download(state: State<'_, Arc<AppState>>, id: String) {
 }
 
 #[tauri::command]
-fn delete_asset(
-    app: AppHandle,
-    state: State<'_, Arc<AppState>>,
-    id: String,
-) -> Result<(), String> {
+fn delete_asset(app: AppHandle, state: State<'_, Arc<AppState>>, id: String) -> Result<(), String> {
     let mdir = settings::models_dir();
     let entry = state
         .catalog
@@ -864,7 +927,10 @@ fn transcribe_file(
     path: String,
 ) -> Result<(), String> {
     let (pack_id, language, auto_lang, min_prob, history_on) = {
-        let s = state.settings.lock().map_err(|_| "settings lock poisoned")?;
+        let s = state
+            .settings
+            .lock()
+            .map_err(|_| "settings lock poisoned")?;
         let pack = s
             .active_pack_id
             .clone()
@@ -918,12 +984,11 @@ fn transcribe_file(
                     &pcm[..probe_len],
                     min_prob,
                 ) {
-                    if let Some(p) = st
-                        .catalog
-                        .packs
-                        .iter()
-                        .find(|p| p.languages.iter().any(|l| l.eq_ignore_ascii_case(&detected)))
-                    {
+                    if let Some(p) = st.catalog.packs.iter().find(|p| {
+                        p.languages
+                            .iter()
+                            .any(|l| l.eq_ignore_ascii_case(&detected))
+                    }) {
                         if let Ok((dm, _)) =
                             st.catalog.verified_language_paths(&p.id, &detected, &mdir)
                         {
@@ -1082,13 +1147,23 @@ pub fn run() {
         .setup(move |app| {
             let handle = app.handle().clone();
 
-            let open_item = MenuItem::with_id(&handle, "open", "Open TinyVoice", true, None::<&str>)?;
-            let toggle_item =
-                MenuItem::with_id(&handle, "toggle", "Start / Stop Dictation", true, None::<&str>)?;
+            let open_item =
+                MenuItem::with_id(&handle, "open", "Open TinyVoice", true, None::<&str>)?;
+            let toggle_item = MenuItem::with_id(
+                &handle,
+                "toggle",
+                "Start / Stop Dictation",
+                true,
+                None::<&str>,
+            )?;
             let cancel_item =
                 MenuItem::with_id(&handle, "cancel", "Cancel Dictation", true, None::<&str>)?;
-            let quit_item = MenuItem::with_id(&handle, "quit", "Quit TinyVoice", true, None::<&str>)?;
-            let menu = Menu::with_items(&handle, &[&open_item, &toggle_item, &cancel_item, &quit_item])?;
+            let quit_item =
+                MenuItem::with_id(&handle, "quit", "Quit TinyVoice", true, None::<&str>)?;
+            let menu = Menu::with_items(
+                &handle,
+                &[&open_item, &toggle_item, &cancel_item, &quit_item],
+            )?;
 
             let init_bytes = if state_for_setup.snapshot().vad_installed {
                 ICON_IDLE
@@ -1131,8 +1206,15 @@ pub fn run() {
                 .lock()
                 .map(|s| s.shortcut.clone())
                 .unwrap_or_default();
-            if let Err(err) = register_shortcut(&handle, &shortcut) {
-                let _ = handle.emit("tinyvoice://notice", err);
+            match register_shortcut(&handle, &shortcut) {
+                Ok(()) => {
+                    record_shortcut_state(&state_for_setup, !shortcut.trim().is_empty(), None)
+                }
+                Err(err) => {
+                    eprintln!("TinyVoice shortcut unavailable: {err}");
+                    record_shortcut_state(&state_for_setup, false, Some(err.clone()));
+                    let _ = handle.emit("tinyvoice://notice", err);
+                }
             }
 
             spawn_event_forwarder(handle.clone(), Arc::clone(&state_for_setup));

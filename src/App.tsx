@@ -91,6 +91,12 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (status?.actionError) {
+      setNotice(status.actionError);
+    }
+  }, [status?.actionError]);
+
+  useEffect(() => {
     void refreshAll();
     const unlisteners: Array<() => void> = [];
 
@@ -850,7 +856,7 @@ export default function App() {
                   <div>
                     <div className="flex items-center gap-2 font-medium">
                       Global shortcut
-                      {pasteTools?.kdeAutoShortcut && settings.shortcut && (
+                      {status?.shortcutActive && (
                         <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
                           Active globally
                         </span>
@@ -860,6 +866,11 @@ export default function App() {
                       Click and press keys, or toggle <strong>Meta / Win</strong>{" "}
                       if your desktop grabs it
                     </div>
+                    {status?.shortcutError && (
+                      <div className="mt-1.5 text-xs text-amber-300" role="alert">
+                        {status.shortcutError}
+                      </div>
+                    )}
                     {pasteTools?.sessionType === "wayland" &&
                       !pasteTools.kdeAutoShortcut && (
                         <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-zinc-400">

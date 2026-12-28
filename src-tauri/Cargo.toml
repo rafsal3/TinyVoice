@@ -1,6 +1,6 @@
 [package]
 name = "tinyvoice"
-version = "0.1.4"
+version = "0.1.5"
 description = "Private, offline, CPU-only voice dictation powered by TinyASR v10"
 authors = ["TinyVoice"]
 edition = "2024"

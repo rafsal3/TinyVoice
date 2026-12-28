@@ -26,10 +26,15 @@ Private, offline, cross-platform voice dictation (`dev.shadCT.tinyvoice`) powere
 
 ## Key defaults
 - Audio stays on device; no cloud API, no telemetry, no account.
+- Linux KDE shortcut: `Super+O` by default. Settings shows **Active globally** only after KDE confirms the binding is active; a conflict appears below the shortcut recorder so you can choose another combination.
 - Manual language selection by default (TinyLID auto-detection opt-in for file transcribe).
 - History **off** by default; no audio persisted.
 - Insert only on stop (cancel discards everything).
 - Decompression cap: `128 MiB` with SHA-256 verification and `.receipt.json` install seals.
+
+## KDE shortcut troubleshooting
+
+Run TinyVoice once after installing an update so it can register its launcher with KDE. In Settings, check the **Active globally** badge or the error below the shortcut recorder. A saved key combination alone does not mean KDE is dispatching it. The tray remains available for starting and stopping dictation while you change a conflicting binding.
 
 ## Common commands
 ```bash

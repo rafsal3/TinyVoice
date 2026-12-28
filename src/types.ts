@@ -57,6 +57,9 @@ export interface StatusSnapshot {
   activePackId: string | null;
   activeLanguage: string;
   modelsDir: string;
+  shortcutError: string | null;
+  shortcutActive: boolean;
+  actionError: string | null;
 }
 
 export interface CatalogItemView {

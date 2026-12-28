@@ -19,3 +19,9 @@ Rebranding the app ID, icons, capabilities, and removing updater endpoints is li
 
 ## Rejected alternative
 Rewriting `managers/model.rs` (3,387 lines) and `managers/transcription.rs` (2,520 lines) without `libwebkit2gtk-4.1-dev` to compile-check them. Rejected because unverified edits across 20 Rust modules hide subtle borrow/type errors until build time.
+
+## KDE Wayland shortcut repair (0.1.5)
+
+A key combination saved in KDE is like an address written in a directory: KDE also needs the destination marked active before it will deliver the key press. The old TinyVoice code used `setForeignShortcut`, so KDE showed `Super+I` in its list but reported the component inactive. We reproduced that on the owner’s Plasma Wayland session. Registering the same action with `setShortcut` and `SetPresent | NoAutoloading` changed `isActive` to true; the owner confirmed `Super+I` then started and stopped dictation.
+
+The app now checks both the assigned key and active state, pauses with `setInactive`, and restores the prior binding if a new one is rejected. Settings shows the verified active state or a useful conflict error. The fresh-install default is `Super+O` because `Alt+Space` was already occupied on the tested desktop.

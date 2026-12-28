@@ -120,7 +120,7 @@ impl Default for AppSettings {
             overlay_y: None,
             idle_unload_secs: 60,
             threads: 4,
-            shortcut: "Alt+Space".into(),
+            shortcut: "Super+O".into(),
             autostart: false,
             input_device: None,
         }

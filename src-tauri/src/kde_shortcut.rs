@@ -7,6 +7,9 @@ mod linux {
 
     const DESKTOP_NAME: &str = "dev.shadCT.tinyvoice-toggle.desktop";
     const FRIENDLY_NAME: &str = "TinyVoice Toggle Dictation";
+    // KGlobalAccel's SetPresent | NoAutoloading flags. A foreign shortcut can
+    // have keys assigned while its component remains inactive in KWin.
+    const ACTIVE_SHORTCUT_FLAGS: u32 = 2 | 4;
 
     pub fn is_kde_plasma() -> bool {
         std::env::var("XDG_CURRENT_DESKTOP")
@@ -27,27 +30,26 @@ mod linux {
                 return Some(ch as i32);
             }
         }
-        if let Some(rest) = up.strip_prefix('F') {
-            if let Ok(n) = rest.parse::<i32>() {
-                if (1..=24).contains(&n) {
-                    return Some(0x0100_0030 + (n - 1));
-                }
+        if let Some(rest) = up.strip_prefix('F')
+            && let Ok(n) = rest.parse::<i32>()
+            && (1..=24).contains(&n)
+        {
+            return Some(0x0100_0030 + (n - 1));
+        }
+        if let Some(rest) = up.strip_prefix("KEY")
+            && rest.len() == 1
+        {
+            let ch = rest.chars().next()?;
+            if ch.is_ascii_alphabetic() {
+                return Some(ch as i32);
             }
         }
-        if let Some(rest) = up.strip_prefix("KEY") {
-            if rest.len() == 1 {
-                let ch = rest.chars().next()?;
-                if ch.is_ascii_alphabetic() {
-                    return Some(ch as i32);
-                }
-            }
-        }
-        if let Some(rest) = up.strip_prefix("DIGIT") {
-            if rest.len() == 1 {
-                let ch = rest.chars().next()?;
-                if ch.is_ascii_digit() {
-                    return Some(ch as i32);
-                }
+        if let Some(rest) = up.strip_prefix("DIGIT")
+            && rest.len() == 1
+        {
+            let ch = rest.chars().next()?;
+            if ch.is_ascii_digit() {
+                return Some(ch as i32);
             }
         }
         match up.as_str() {
@@ -97,49 +99,15 @@ mod linux {
                 "super" | "meta" | "win" | "windows" | "os" | "cmd" | "command" => {
                     mods |= 0x1000_0000
                 }
-                other => main_key = parse_qt_key_code(other),
+                other => {
+                    if main_key.is_some() {
+                        return None;
+                    }
+                    main_key = Some(parse_qt_key_code(other)?);
+                }
             }
         }
         main_key.map(|k| mods | k)
-    }
-
-    fn shortcut_to_kde_string(shortcut: &str) -> String {
-        let mut parts = Vec::new();
-        let mut main = None;
-        for raw in shortcut.split('+') {
-            let tok = raw.trim();
-            if tok.is_empty() {
-                continue;
-            }
-            match tok.to_ascii_lowercase().as_str() {
-                "super" | "meta" | "win" | "windows" | "os" | "cmd" | "command" => {
-                    if !parts.contains(&"Meta") {
-                        parts.push("Meta");
-                    }
-                }
-                "ctrl" | "control" => {
-                    if !parts.contains(&"Ctrl") {
-                        parts.push("Ctrl");
-                    }
-                }
-                "alt" | "option" => {
-                    if !parts.contains(&"Alt") {
-                        parts.push("Alt");
-                    }
-                }
-                "shift" => {
-                    if !parts.contains(&"Shift") {
-                        parts.push("Shift");
-                    }
-                }
-                _ => main = Some(tok.to_string()),
-            }
-        }
-        let mut out: Vec<String> = parts.into_iter().map(str::to_string).collect();
-        if let Some(m) = main {
-            out.push(m);
-        }
-        out.join("+")
     }
 
     fn ensure_desktop_entry() -> Result<PathBuf, String> {
@@ -160,8 +128,7 @@ mod linux {
         );
         let changed = std::fs::read_to_string(&path).ok().as_deref() != Some(content.as_str());
         if changed {
-            std::fs::write(&path, content)
-                .map_err(|e| format!("write {}: {e}", path.display()))?;
+            std::fs::write(&path, content).map_err(|e| format!("write {}: {e}", path.display()))?;
             for tool in ["kbuildsycoca6", "kbuildsycoca5"] {
                 if Command::new(tool)
                     .stdout(Stdio::null())
@@ -176,47 +143,6 @@ mod linux {
         Ok(path)
     }
 
-    fn persist_kde_config(kde_str: &str) {
-        for tool in ["kwriteconfig6", "kwriteconfig5"] {
-            let status = if kde_str.is_empty() {
-                Command::new(tool)
-                    .args([
-                        "--file",
-                        "kglobalshortcutsrc",
-                        "--group",
-                        "services",
-                        "--group",
-                        DESKTOP_NAME,
-                        "--key",
-                        "_launch",
-                        "--delete",
-                    ])
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .status()
-            } else {
-                Command::new(tool)
-                    .args([
-                        "--file",
-                        "kglobalshortcutsrc",
-                        "--group",
-                        "services",
-                        "--group",
-                        DESKTOP_NAME,
-                        "--key",
-                        "_launch",
-                        kde_str,
-                    ])
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .status()
-            };
-            if status.is_ok_and(|s| s.success()) {
-                break;
-            }
-        }
-    }
-
     pub fn sync_shortcut(shortcut: &str) -> Result<bool, String> {
         if !is_kde_plasma() {
             return Ok(false);
@@ -225,22 +151,19 @@ mod linux {
         let conn = Connection::session().map_err(|e| format!("session dbus: {e}"))?;
         let trimmed = shortcut.trim();
         if trimmed.is_empty() {
-            let _ = conn.call_method(
+            conn.call_method(
                 Some("org.kde.kglobalaccel"),
                 "/kglobalaccel",
                 Some("org.kde.KGlobalAccel"),
                 "unregister",
                 &(DESKTOP_NAME, "_launch"),
-            );
-            persist_kde_config("");
+            )
+            .map_err(|e| format!("kglobalaccel unregister: {e}"))?;
             return Ok(true);
         }
 
         let qt_key = shortcut_to_qt_key(trimmed)
             .ok_or_else(|| format!("unsupported shortcut key '{trimmed}'"))?;
-        let kde_str = shortcut_to_kde_string(trimmed);
-        persist_kde_config(&kde_str);
-
         conn.call_method(
             Some("org.kde.kglobalaccel"),
             "/kglobalaccel",
@@ -250,17 +173,26 @@ mod linux {
         )
         .map_err(|e| format!("kglobalaccel doRegister: {e}"))?;
 
-        conn.call_method(
-            Some("org.kde.kglobalaccel"),
-            "/kglobalaccel",
-            Some("org.kde.KGlobalAccel"),
-            "setForeignShortcut",
-            &(action_id(), vec![qt_key]),
-        )
-        .map_err(|e| format!("kglobalaccel setForeignShortcut: {e}"))?;
+        let reply = conn
+            .call_method(
+                Some("org.kde.kglobalaccel"),
+                "/kglobalaccel",
+                Some("org.kde.KGlobalAccel"),
+                "setShortcut",
+                &(action_id(), vec![qt_key], ACTIVE_SHORTCUT_FLAGS),
+            )
+            .map_err(|e| format!("kglobalaccel setShortcut: {e}"))?;
+        let (assigned,): (Vec<i32>,) = reply
+            .body()
+            .deserialize()
+            .map_err(|e| format!("kglobalaccel shortcut response: {e}"))?;
+        if assigned != [qt_key] {
+            return Err(format!(
+                "KDE did not assign {trimmed}; choose another shortcut in TinyVoice Settings → Shortcuts"
+            ));
+        }
 
-        // Touch component path silently to ensure daemon keeps action live.
-        let _comp: Result<zbus::Result<OwnedObjectPath>, _> = conn
+        let component: OwnedObjectPath = conn
             .call_method(
                 Some("org.kde.kglobalaccel"),
                 "/kglobalaccel",
@@ -268,7 +200,28 @@ mod linux {
                 "getComponent",
                 &(DESKTOP_NAME,),
             )
-            .map(|m| m.body().deserialize());
+            .map_err(|e| format!("kglobalaccel component: {e}"))?
+            .body()
+            .deserialize::<(OwnedObjectPath,)>()
+            .map_err(|e| format!("kglobalaccel component response: {e}"))?
+            .0;
+        let (active,): (bool,) = conn
+            .call_method(
+                Some("org.kde.kglobalaccel"),
+                component.as_str(),
+                Some("org.kde.kglobalaccel.Component"),
+                "isActive",
+                &(),
+            )
+            .map_err(|e| format!("kglobalaccel active state: {e}"))?
+            .body()
+            .deserialize()
+            .map_err(|e| format!("kglobalaccel active response: {e}"))?;
+        if !active {
+            return Err(format!(
+                "KDE registered {trimmed} but left TinyVoice inactive; reopen TinyVoice or choose another shortcut"
+            ));
+        }
         Ok(true)
     }
 
@@ -277,15 +230,15 @@ mod linux {
             return Ok(false);
         }
         if paused {
-            if let Ok(conn) = Connection::session() {
-                let _ = conn.call_method(
-                    Some("org.kde.kglobalaccel"),
-                    "/kglobalaccel",
-                    Some("org.kde.KGlobalAccel"),
-                    "unregister",
-                    &(DESKTOP_NAME, "_launch"),
-                );
-            }
+            let conn = Connection::session().map_err(|e| format!("session dbus: {e}"))?;
+            conn.call_method(
+                Some("org.kde.kglobalaccel"),
+                "/kglobalaccel",
+                Some("org.kde.KGlobalAccel"),
+                "setInactive",
+                &(action_id(),),
+            )
+            .map_err(|e| format!("kglobalaccel pause: {e}"))?;
             Ok(true)
         } else {
             sync_shortcut(shortcut)
@@ -295,6 +248,26 @@ mod linux {
     pub fn write_toggle_entry() -> Result<String, String> {
         let p = ensure_desktop_entry()?;
         Ok(p.to_string_lossy().into_owned())
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn kde_key_codes_match_common_dictation_shortcuts() {
+            assert_eq!(shortcut_to_qt_key("Super+I"), Some(0x1000_0049));
+            assert_eq!(shortcut_to_qt_key("Super+O"), Some(0x1000_004F));
+            assert_eq!(shortcut_to_qt_key("Alt+Space"), Some(0x0800_0020));
+            assert_eq!(shortcut_to_qt_key("Ctrl+Shift+F4"), Some(0x0700_0033));
+            assert_eq!(shortcut_to_qt_key("Super+Bogus"), None);
+            assert_eq!(shortcut_to_qt_key("Super+I+O"), None);
+        }
+
+        #[test]
+        fn registration_marks_kde_action_present() {
+            assert_eq!(ACTIVE_SHORTCUT_FLAGS, 6);
+        }
     }
 }
 
