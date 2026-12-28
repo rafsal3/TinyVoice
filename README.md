@@ -53,36 +53,21 @@ Clean shadows and generous transparent padding across all 20 themes — includin
 
 - **Linux desktop** (`src/`, `src-tauri/`): Tauri v2 + React; `.deb` package (~6 MiB), 20 floating overlays, Wayland/KDE global shortcuts, optional runtime `libgtk-layer-shell0` (`recommends`) for true floating overlays.
 - **Android** (`android/`, `core/tinyvoice-jni/`): Kotlin IME, `minSdk 29`, direct-buffer capture, insert-only on stop, 30 s idle unload.
-- **Windows** (`src/`, `src-tauri/`): MSI/NSIS packaging config ready; physical QA pending.
+- **Windows** (`src/`, `src-tauri/`): NSIS setup EXE available; physical QA pending.
 
 ---
 
 ## How to Install
 
-### Linux
+Download the file for your device from the [v0.1.6 preview release](https://github.com/shad-ct/TinyVoice/releases/tag/v0.1.6-beta.1):
 
-```bash
-# Install a release .deb
-# (Recommended on Wayland: libgtk-layer-shell0 enables always-on-top, non-focus-stealing overlays)
-sudo apt install ./TinyVoice_0.1.5_amd64.deb
+| Device | Download | Install |
+| --- | --- | --- |
+| Windows 10/11 (x64) | [TinyVoice-Setup-0.1.6.exe](https://github.com/shad-ct/TinyVoice/releases/download/v0.1.6-beta.1/TinyVoice-Setup-0.1.6.exe) | Open the EXE and follow the installer. |
+| Debian/Ubuntu Linux (amd64) | [TinyVoice_0.1.6_amd64.deb](https://github.com/shad-ct/TinyVoice/releases/download/v0.1.6-beta.1/TinyVoice_0.1.6_amd64.deb) | Open the DEB in your package manager, or run `sudo apt install ./TinyVoice_0.1.6_amd64.deb` in its download folder. |
+| Android 10+ (arm64 or x86_64) | [TinyVoice-Android-0.1.6.apk](https://github.com/shad-ct/TinyVoice/releases/download/v0.1.6-beta.1/TinyVoice-Android-0.1.6.apk) | Open the APK, allow installation from your browser if prompted, then enable and select the TinyVoice keyboard in Android settings. |
 
-# Or build from source
-pnpm install
-pnpm run tauri build --bundles deb
-# Output: src-tauri/target/release/bundle/deb/TinyVoice_0.1.5_amd64.deb
-```
-
-### Android
-
-```bash
-bash scripts/build-android.sh
-```
-
-Install the generated APK, enable TinyVoice in Android keyboard settings, and select it as your input method.
-
-### Windows
-
-MSI/NSIS packaging config is ready in `src-tauri/tauri.windows.conf.json`; build and test on a Windows host with `pnpm run tauri build`.
+This is a preview release. The Windows installer is unsigned and was cross-built on Linux; installation on a Windows PC still needs testing. On Linux Wayland, installing `libgtk-layer-shell0` enables the optional always-on-top floating overlays. All three downloads have SHA-256 hashes in the release's `SHA256SUMS.txt`.
 
 ---
 
