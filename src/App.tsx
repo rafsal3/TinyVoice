@@ -428,6 +428,13 @@ export default function App() {
             </button>
           )}
         </div>
+        <button
+          type="button"
+          onClick={() => void openUrl("https://github.com/shad-ct/")}
+          className="mt-2 px-2 text-left text-[10px] text-zinc-500 transition hover:text-zinc-300"
+        >
+          Built by Shad C T
+        </button>
       </aside>
 
       {/* Main Content */}

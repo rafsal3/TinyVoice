@@ -2,7 +2,9 @@
 name = "tinyvoice"
 version = "0.1.5"
 description = "Private, offline, CPU-only voice dictation powered by TinyASR v10"
-authors = ["TinyVoice"]
+authors = ["Shad C T <https://github.com/shad-ct/>"]
+homepage = "https://github.com/shad-ct/TinyVoice"
+repository = "https://github.com/shad-ct/TinyVoice"
 edition = "2024"
 license = "GPL-3.0-or-later"
 default-run = "tinyvoice"

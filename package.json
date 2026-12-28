@@ -2,6 +2,11 @@
   "name": "tinyvoice-app",
   "private": true,
   "version": "0.1.5",
+  "author": {
+    "name": "Shad C T",
+    "url": "https://github.com/shad-ct/"
+  },
+  "homepage": "https://github.com/shad-ct/TinyVoice",
   "license": "GPL-3.0-or-later",
   "type": "module",
   "scripts": {

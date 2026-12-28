@@ -565,9 +565,22 @@ class MainActivity : Activity() {
         val card = makeCard()
         card.addView(sectionTitle("About & Notices"))
         card.addView(bodyText("TinyVoice is an offline voice keyboard powered exclusively by TinyASR v10. Once models are downloaded, no network connection is used."))
-        card.addView(bodyText("Known limits: one language per recording (mixed Malayalam + English is not supported). Malayalam accuracy is lower than English; check with your voice."))
+        card.addView(bodyText("Known limits: one language per recording (mixed Malayalam + English is not supported on Android yet). Malayalam accuracy is lower than English; check with your voice."))
         card.addView(bodyText("Licenses: TinyVoice GPL-3.0-or-later; TinyASR and models GPL-3.0-or-later (training corpus YODAS v3 CC BY 3.0); Silero VAD MIT."))
         contentHost.addView(card)
+
+        val creator = makeCard()
+        creator.addView(sectionTitle("Creator"))
+        creator.addView(bodyText("Built by Shad C T"))
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row.addView(smallButton("GitHub") {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/shad-ct/")))
+        })
+        row.addView(smallButton("LinkedIn") {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://in.linkedin.com/in/shad-c-t")))
+        })
+        creator.addView(row)
+        contentHost.addView(creator)
     }
 
     private fun makeCard(): LinearLayout {
